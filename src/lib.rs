@@ -489,7 +489,7 @@ impl Starguide {
         gained: &mut Vec<(String, u32)>,
     ) {
         let Some(cur) = snapshot_inv(host, player) else { return };
-        let prev = LAST_INV.get(host, holder_of(player));
+        let prev = LAST_INV.get(host, holder_of(player)).ok(); // Result<Vec<Slot>, &AttachmentError> → Option
         let d = inv::diff(prev.as_deref(), &cur);
         // have 每次都喂：任务后接上时，「你本来就有的东西」也要能算数
         *have = d.have;
