@@ -1,0 +1,40 @@
+name: precompile
+on:
+  workflow_dispatch:
+    inputs:
+      smod_url:
+        required: true
+        type: string
+      game_build:
+        required: false
+        default: e8f7d1528fd3384287110e52b62f770e0bae0df6
+        type: string
+permissions:
+  contents: read
+jobs:
+  precompile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Submit to Starling compile service and wait
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/mod.smod "${{ inputs.smod_url }}"
+          sha=$(sha256sum /tmp/mod.smod | cut -d' ' -f1)
+          job="${sha:0:32}.arm64-v8a"
+          echo "job=$job"
+          server="https://starling-compile.starling-client.workers.dev"
+          ans=$(curl -fsSL -X POST -H 'Content-Type: application/octet-stream' --data-binary @/tmp/mod.smod "$server/v2/mod?build=${{ inputs.game_build }}&abi=arm64-v8a")
+          echo "submit answer: $ans"
+          for i in $(seq 1 150); do
+            if curl -fsSL "https://github.com/arismoko/starling-mod-builds/releases/download/mods-${{ inputs.game_build }}/$job.json" -o /tmp/ans.json 2>/dev/null; then
+              cat /tmp/ans.json; echo
+              state=$(python3 -c "import json;print(json.load(open('/tmp/ans.json')).get('state',''))")
+              if [ "$state" = "done" ]; then echo "PRECOMPILE OK"; exit 0; fi
+              if [ "$state" != "queued" ] && [ "$state" != "running" ] && [ -n "$state" ]; then echo "PRECOMPILE FAILED state=$state"; exit 1; fi
+            fi
+            # fallback: ask mod-builds repo via store/builds.json discovery not needed; try store repo from api
+            sleep 5
+          done
+          echo "timed out waiting"
+          exit 1
