@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
-SKIP_DIRS = {".git", ".horizon", "target", "__pycache__", ".idea", ".vscode", "node_modules"}
+SKIP_DIRS = {".git", ".horizon", ".sunrise", "target", "__pycache__", ".idea", ".vscode", "node_modules"}
 SKIP_FILES = {".DS_Store", "Thumbs.db"}
 
 
@@ -101,8 +101,8 @@ def main():
     args = ap.parse_args()
 
     root = os.path.abspath(args.root)
-    if not os.path.isfile(os.path.join(root, "horizon-mod.toml")):
-        raise SystemExit("在 %s 里没找到 horizon-mod.toml —— 请先 cd 到 starguide/ 再跑这个脚本。" % root)
+    if not (os.path.isfile(os.path.join(root, "sunrise-mod.toml")) or os.path.isfile(os.path.join(root, "horizon-mod.toml"))):
+        raise SystemExit("在 %s 里没找到 sunrise-mod.toml —— 请先 cd 到 starguide/ 再跑这个脚本。" % root)
 
     files = collect(root)
     total = sum(os.path.getsize(f) for _, f in files)

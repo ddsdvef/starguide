@@ -1,18 +1,16 @@
 name: build
 
-# 星引 Starguide · GitHub Actions 编译/校验流水线
+# 星引 Starguide · GitHub Actions（Sunrise / Starling 0.9.3 模组版）
 # ---------------------------------------------------------------------------
-#   自检（python，几秒） → 编译校验 + 打包
-#     ├─ cargo horizon-mod check --uses   拉 pin 住的 SDK；host + wasm32 各一次 cargo check；uses 表
-#     ├─ cargo test                       src/*.rs 里的 72 个 #[test]
-#     └─ cargo horizon-mod build          target/horizon-mod/starguide.hmod（并用预编译 slices 真编原生库）
+#   自检（python，几秒） → cargo sunrise-mod check（真编译） → cargo test → cargo sunrise-mod build → .smod
 #
-# 产物：Actions 的 Artifacts → starguide-build（starguide.hmod + check.log / test.log / build.log）
+# 产物：Actions 的 Artifacts → starguide-build（starguide.smod + check.log / test.log / build.log）
 #
-# 缓存（第二次起快很多）：
-#   · ~/.cargo/bin/cargo-horizon-mod            ← 编译这个工具要 8 分钟，钉在 HORIZON_REV 上缓存
-#   · .horizon/sdk + /home/runner/.horizon      ← SDK 本体 + 预编译 slices（~/.horizon 是 HORIZON_HOME）
-#   · ~/.cargo/{registry,git} + target          ← 依赖与编译产物
+# 缓存：
+#   · ~/.cargo/bin/cargo-sunrise-mod      –– 发布页的预编译工具（几 MB）
+#   · .sunrise/sdk                        –– 固定 build 的 SDK（api 源码 + 元数据）
+#   · ~/.cache/sunrise-mod                –– 预编译 slices（build 用，比较大）
+#   · ~/.cargo/{registry,git} + target    –– 依赖与编译产物
 # ---------------------------------------------------------------------------
 
 on:
@@ -31,13 +29,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # 必须等于 horizon-mod.toml 里 [native] horizon 的值：
-  # 上游 horizon-rust/horizon 的 26.3 SDK 快照（2026-12-19）。
-  HORIZON_REV: c666da0ce8ba97d5542e9d321d40f9df10455e29
-  # SDK 的 toolchain.rust；dev::build_native 会要求 rustc 恰好是这个版本。
+  # 必须等于 sunrise-mod.toml 里 [native] sunrise 的值（Sunrise SDK sdk-814d486a…，2026-12-03）。
+  SUNRISE_BUILD: 814d486a73389a36d02a4e5b1e04e43edd13a439
+  # SDK 的 toolchain.rust
   RUST_TOOLCHAIN: 1.99.1
-  # cargo-horizon-mod 的用户级缓存（预编译 slices / 签名发布列表）→ 可被 cache 复用
-  HORIZON_HOME: /home/runner/.horizon
 
 jobs:
   selfcheck:
@@ -50,62 +45,63 @@ jobs:
       - name: 任务包 + 语言文件校验
         run: python3 tools/validate_pack.py data/starguide/quests/core.json assets/starguide/lang/zh_cn.json
 
-      - name: Rust 静态 lint（括号/模块/CHECK(sdk) 计数）
+      - name: Rust 静态 lint（括号/模块）
         run: python3 tools/lint_rs.py src
 
   build:
     name: 编译校验 + 打包
     needs: selfcheck
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 180
     # 这一步永远以「成功」收尾（失败信息写进 Step Summary + 注解），真正的红叉交给后面的 gate job：
-    # 否则 job 一红，actions/cache 的 post 步骤（保存缓存）就被跳过，
-    # 变成「编译失败一次 → 缓存也没存 → 下次再编 8 分钟」的死循环。
+    # 否则 job 一红，actions/cache 的 post 步骤（保存缓存）就被跳过。
     outputs:
       result: ${{ steps.summary.outputs.result }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 Rust ${{ env.RUST_TOOLCHAIN }}（含 wasm32 目标）
+      - name: 安装 Rust ${{ env.RUST_TOOLCHAIN }}
         run: |
           set -euo pipefail
-          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --target wasm32-unknown-unknown
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
           rustup default "${RUST_TOOLCHAIN}"
           rustc -V
           cargo -V
 
-      # ---- 缓存 1：cargo-horizon-mod 可执行文件（首次要从上游编译 ~8 分钟，之后直接命中）----
-      - name: 缓存 cargo-horizon-mod
-        id: chm
+      # ---- 缓存：cargo-sunrise-mod（发布页预编译二进制，几 MB）----
+      - name: 缓存 cargo-sunrise-mod
+        id: csm
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-horizon-mod
-          key: chm-${{ runner.os }}-${{ env.HORIZON_REV }}
+          path: ~/.cargo/bin/cargo-sunrise-mod
+          key: csm-${{ runner.os }}-${{ env.SUNRISE_BUILD }}
 
-      - name: 安装 cargo-horizon-mod（缓存命中则跳过）
-        if: steps.chm.outputs.cache-hit != 'true'
+      - name: 安装 cargo-sunrise-mod（缓存命中则跳过）
+        if: steps.csm.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          cargo install --locked --force \
-            --git https://github.com/horizon-rust/horizon \
-            --rev "${HORIZON_REV}" \
-            cargo-horizon-mod
+          url="https://github.com/sunrise-org/sunrise/releases/download/sdk-${SUNRISE_BUILD}/tool-x86_64-unknown-linux-gnu.tar.xz"
+          mkdir -p /tmp/csm
+          curl -fsSL --retry 4 --retry-delay 3 "$url" -o /tmp/csm/tool.tar.xz
+          tar -xJf /tmp/csm/tool.tar.xz -C /tmp/csm
+          install -Dm755 /tmp/csm/cargo-sunrise-mod "$HOME/.cargo/bin/cargo-sunrise-mod"
 
-      - name: 看看 cargo-horizon-mod 在不在
+      - name: 看看 cargo-sunrise-mod 在不在
         run: |
           set -euo pipefail
-          command -v cargo-horizon-mod || ls -la ~/.cargo/bin | head -20
+          command -v cargo-sunrise-mod || ls -la ~/.cargo/bin | head -20
+          cargo sunrise-mod --version || true
 
-      # ---- 缓存 2：SDK 本体 + 预编译 slices（build_native 用）----
+      # ---- 缓存：SDK + 预编译 slices ----
       - name: 缓存 SDK 与预编译 slices
         uses: actions/cache@v4
         with:
           path: |
-            .horizon/sdk
-            /home/runner/.horizon
-          key: horizon-${{ runner.os }}-${{ env.HORIZON_REV }}
+            .sunrise/sdk
+            ~/.cache/sunrise-mod
+          key: sunrise-${{ runner.os }}-${{ env.SUNRISE_BUILD }}
 
-      # ---- 缓存 3：cargo 依赖 + target（key 只看清单文件，改源码也能用 restore-keys 复用）----
+      # ---- 缓存：cargo 依赖 + target ----
       - name: 缓存 cargo 依赖与构建目录
         uses: actions/cache@v4
         with:
@@ -113,18 +109,18 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-${{ hashFiles('Cargo.toml', 'horizon-mod.toml') }}
+          key: cargo-${{ runner.os }}-${{ env.SUNRISE_BUILD }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'sunrise-mod.toml') }}
           restore-keys: |
-            cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-
+            cargo-${{ runner.os }}-${{ env.SUNRISE_BUILD }}-
 
-      - name: cargo horizon-mod check（拉 SDK + host/wasm32 cargo check + uses）
+      - name: cargo sunrise-mod check（拉 SDK + 对固定 build 真编译校验）
         id: check
         continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
           rc=0
-          cargo horizon-mod check --uses 2>&1 | tee check.log || rc=$?
+          cargo sunrise-mod check 2>&1 | tee check.log || rc=$?
           echo "---- check.log 末尾 ----"
           tail -n 5 check.log || true
           exit $rc
@@ -141,7 +137,7 @@ jobs:
           tail -n 5 test.log || true
           exit $rc
 
-      - name: cargo horizon-mod build（打 .hmod + 用预编译 slices 真编原生库）
+      - name: cargo sunrise-mod build（打 .smod）
         id: build
         if: steps.check.outcome == 'success' && steps.test.outcome == 'success'
         continue-on-error: true
@@ -149,7 +145,7 @@ jobs:
         run: |
           set -o pipefail
           rc=0
-          cargo horizon-mod build 2>&1 | tee build.log || rc=$?
+          cargo sunrise-mod build 2>&1 | tee build.log || rc=$?
           tail -n 5 build.log || true
           exit $rc
 
@@ -160,15 +156,15 @@ jobs:
         run: |
           set -uo pipefail
           {
-            echo "### 星引 Starguide 编译结果"
+            echo "### 星引 Starguide 编译结果（Sunrise）"
             echo ""
             echo "| 步骤 | 结果 |"
             echo "| --- | --- |"
-            echo "| cargo horizon-mod check | ${{ steps.check.outcome }} |"
+            echo "| cargo sunrise-mod check | ${{ steps.check.outcome }} |"
             echo "| cargo test | ${{ steps.test.outcome }} |"
-            echo "| cargo horizon-mod build | ${{ steps.build.outcome }} |"
+            echo "| cargo sunrise-mod build | ${{ steps.build.outcome }} |"
             echo ""
-            ls -la target/horizon-mod 2>/dev/null || true
+            ls -la target/sunrise-mod 2>/dev/null || true
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -193,18 +189,16 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           done
-          # 不在这里 exit 1：让 build job 以成功结束，缓存才能被 post 步骤保存下来。
-          # 真正的红叉由下面的 gate job 打。
           echo "result=$fail" >> "$GITHUB_OUTPUT"
 
-      - name: 上传 .hmod 与日志
+      - name: 上传 .smod 与日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: starguide-build
           path: |
-            target/horizon-mod/*.hmod
-            target/horizon-mod/native/**/build.log
+            target/sunrise-mod/*.smod
+            Cargo.lock
             check.log
             test.log
             build.log

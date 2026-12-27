@@ -1,0 +1,19 @@
+# 星引 Starguide · sunrise-mod.toml（Sunrise 0.9.3 模组清单）
+id = "starguide"
+name = "星引 Starguide"
+version = "0.1.0"
+description = "任务引导与进度推进：七宿星图主线、星辉词条、星屑委托、星图志图鑑。服务端权威 + 触屏优先的 HUD 与星图界面。"
+authors = ["Starguide"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+# Sunrise 的 build pin（Sunrise 2026-12-03 的 SDK：sdk-814d486a…）。
+# 换构建用 `cargo sunrise-mod pin <build>`，别手改。
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+
+[properties]
+quest_api = 1
