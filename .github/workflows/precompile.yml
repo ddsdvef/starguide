@@ -27,7 +27,7 @@ jobs:
           ans=$(curl -fsSL -X POST -H 'Content-Type: application/octet-stream' --data-binary @/tmp/mod.smod "$server/v2/mod?build=${{ inputs.game_build }}&abi=arm64-v8a")
           echo "submit answer: $ans"
           for i in $(seq 1 150); do
-            if curl -fsSL "https://github.com/arismoko/starling-mod-builds/releases/download/mods-${{ inputs.game_build }}/$job.json" -o /tmp/ans.json 2>/dev/null; then
+            if curl -fsSL "https://github.com/starling-client/mod-builds/releases/download/mods-${{ inputs.game_build }}/$job.json" -o /tmp/ans.json 2>/dev/null; then
               cat /tmp/ans.json; echo
               state=$(python3 -c "import json;print(json.load(open('/tmp/ans.json')).get('state',''))")
               if [ "$state" = "done" ]; then echo "PRECOMPILE OK"; exit 0; fi
