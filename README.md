@@ -34,7 +34,7 @@ Starling（Horizon 的 Android 移植：Rust 重写的 Minecraft: Java Edition 2
 | `Cargo.toml` / `horizon-mod.toml` | ✅ pin 已填真实值：`game 26.3` / `horizon c666da0c…` / `mixins 4b21053b…`（取自**上游** `horizon-rust/horizon` 的 26.3 SDK 快照 `sdk-c666da0c…`，2026-12-19） |
 | `.github/workflows/ci.yml` | ✅ GitHub Actions 流水线：自检 → `cargo horizon-mod check` → `cargo test` → `cargo horizon-mod build`，产物 `starguide-build`（含 `starguide.hmod`） |
 | `tools/push_github.py` + `教程-用GitHub编译和安装.md` | ✅ 不用 git 也能把整个目录推上 GitHub 的小脚本（`--dry-run` 可先看清单）；小白教程从注册账号写到装进游戏 |
-| `rust-toolchain.toml` / `.gitignore` | ✅ 钉 `1.99.1` + `wasm32-unknown-unknown`；忽略 `/.horizon` 与 `/target` |
+| `.gitignore` | ✅ 忽略 `/.horizon` 与 `/target`（**根目录不能再放 `rust-toolchain.toml`**：包规则只允许 `horizon-mod.toml` 一个 toml，见 `docs-api-notes.md` M2.1） |
 
 ## 玩家能做什么（现在是这个形状）
 
@@ -236,7 +236,7 @@ git push -u origin main
 | `horizon-mod.toml` → `[native] horizon` | `c666da0ce8ba97d5542e9d321d40f9df10455e29` |
 | `horizon-mod.toml` → `[native] mixins` | `4b21053b491513f3991272cca1898e39889de06c` |
 | `.github/workflows/ci.yml` → `env.HORIZON_REV` | 同上（`cargo-horizon-mod` 本身也钉在这个 rev） |
-| `rust-toolchain.toml` / `ci.yml` → `RUST_TOOLCHAIN` | `1.99.1`（= SDK `sdk.json` 的 `toolchain.rust`） |
+| `ci.yml` → `RUST_TOOLCHAIN`（+ `rustup toolchain install`） | `1.99.1`（= SDK `sdk.json` 的 `toolchain.rust`） |
 
 换构建时：`cargo horizon-mod update`（别手改三个 pin），再把 `HORIZON_REV` 跟着改，然后跑 `sdk diff` 看 API 变没变。
 

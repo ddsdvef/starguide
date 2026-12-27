@@ -211,3 +211,61 @@ Rust 的 trait impl **不允许**定义 trait 之外的方法（`method … is n
 `sdk.json` 的 `surface.changes`（相对上一版 7ec3f5b4 的 1304 条 diff）里，**碰到我们用到的名字**只有
 `LevelHost::tags`（新增支持 wasm 层的默认实现）、`PlayersHost::acting_player`（新增只读方法）、
 `ClientHost::mod_screen_open/close`（放开了 WorldOnly）——**全是加法**，没有改名/删除。
+
+---
+
+## M2.1：第一次真跑 CI 抓到的两个问题
+
+### 1) `data/quests/core.json` 的路径不合法（`cargo horizon-mod check` 第 0 秒就退出）
+
+CI 日志原文：
+
+```
+error: data/quests/core.json: a mod adds files in its own namespaces (data/starguide/ and those
+listed in namespaces), to vanilla and convention (c) tags, to the villagers' work-block tags
+(data/horizon/tags/block/villager_secondary_poi/<job>.json, <job> of [a-z0-9_]), to the
+golem-head tag (data/horizon/tags/block/golem_heads.json), or to vanilla's atlases
+```
+
+`Package::read` 阶段就拒绝：模组的 `data/` 只能落在**自己的命名空间**（`data/starguide/…`）或那几类白名单路径里，
+`data/quests/…` 的 `quests` 不是我们的命名空间（`horizon-mod.toml` 只声明了 `id = "starguide"`，没有 `namespaces`）。
+
+**修法**：把任务包挪进自己的命名空间 —— `data/quests/core.json` → **`data/starguide/quests/core.json`**，
+所有引用（`README.md` / `ci.yml` / `tools/validate_pack.py` / `tools/gen_pack_rs.py` / `src/quest.rs` / `src/pack_gen.rs` / 设计方案）
+一起改。`tools/push_github.py` 补了 `--delete`，因为 GitHub 的树 API 里「删文件」是在新树里写 `sha: null`。
+
+> 也可以在 `horizon-mod.toml` 写 `namespaces = ["quests"]` 了事，但挪进自己的命名空间更干净，也不污染别的命名空间。
+
+### 2) 显示上的坑（CI 脚本本身）
+
+- 步骤的 `continue-on-error: true` 会让 GitHub 把该步的 `conclusion` 显示成 **success**，真正失败的是下一个步骤
+  → 第一次看起来像「`cargo test` 挂了」，其实是 `check` 挂了。现在汇总步骤会明确列出三步各自的 `outcome`，
+  失败时把日志末尾 80 行写进 **Step Summary**（公开页面可见）+ `::error` 注解（带最后 10 行）。
+- `cargo ... | tee log` 配 `|| true` 会把 `outcome` 永远是 success；现在用 `rc=0; ... || rc=$?; exit $rc` 显式传退出码。
+- 拉 job 日志的 API 会 302 到带签名的 blob 地址，**重定向时要把 `Authorization` 头去掉**，否则 Azure 返回 401
+  （我第一版的 watcher 就是被这个 401 骗了，以为 token 被作废）。
+
+### 3) 第一次跑的时间账（优化前 → 优化后）
+
+| 步骤 | 第一次 | 之后（有缓存） |
+| --- | --- | --- |
+| `cargo install cargo-horizon-mod` | **8 分 8 秒** | 跳过（缓存 `~/.cargo/bin/cargo-horizon-mod`） |
+| `.horizon/sdk` 下载 | — | 缓存（key 含 `HORIZON_REV`） |
+| 预编译 slices / 签名列表（`~/.horizon`） | — | 缓存（`HORIZON_HOME=/home/runner/.horizon`） |
+| `target` + cargo 依赖 | — | 缓存（key 只看清单文件，配合 `restore-keys`，改源码也复用） |
+
+### 4) `rust-toolchain.toml` 被包规则拒了（M2.2）
+
+```
+error: unexpected package path: rust-toolchain.toml
+```
+
+`horizon-mod-package/src/manifest.rs` 的 `Package::directory_files`（读源码目录时）：
+
+- 跳过 `.git` / `target` / `.horizon` 三个目录，以及 `assets/` `data/`（它们单独走内容读取）；
+- 只收 `source_file(name)` 的文件：`Cargo.toml`、`Cargo.lock`、`build.rs`、`src/**.{rs,toml}`、根目录的 `README*/LICENSE*/LICENCE*/COPYING*/NOTICE*`；
+- **其他 `.rs` 或 `.toml`（除了 `horizon-mod.toml`）一律报 `unexpected package path`**；
+- 其余后缀（`.md`、`.py`、`.yml`、`.json`、`.gitignore` …）被默默忽略 ⇒ 不会进 `.hmod`，也不报错。
+
+所以：`rust-toolchain.toml` 删掉（CI 里 `rustup toolchain install 1.99.1` + `rustup default` 已能钉住工具链）；
+`tools/`、`.github/`、`docs-api-notes.md`、教程、`.gitignore` 都能留在仓库里。

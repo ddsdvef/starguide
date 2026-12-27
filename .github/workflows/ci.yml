@@ -108,7 +108,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-${{ hashFiles('Cargo.toml', 'horizon-mod.toml', 'rust-toolchain.toml') }}
+          key: cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-${{ hashFiles('Cargo.toml', 'horizon-mod.toml') }}
           restore-keys: |
             cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-
 
