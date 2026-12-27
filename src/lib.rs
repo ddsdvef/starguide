@@ -132,8 +132,8 @@ static STATE: AttachmentType<PlayerState> = AttachmentType {
 
 /// 上一次看到的背包快照。**只存内存**：无 codec（不落盘）、不同步、不跨重启。
 ///
-/// 第一次读到默认值（空）时 `inv::diff` 把现状当 `have`、不报 `gained`——
-/// 正好就是「登录时背包里已有的东西不算刚刚获得」。
+/// 还没有快照时 `LAST_INV.get` 回 `None` → `inv::diff(None, …)` 把现状当 `have`、不报 `gained`——
+/// 正好就是「登录时背包里已有的东西不算刚刚获得」；`Some(空)` 则是「上一帧真的丢光了」，照常算增量。
 static LAST_INV: AttachmentType<Vec<inv::Slot>> = AttachmentType {
     namespace: ID,
     name: "inv",
@@ -489,12 +489,12 @@ impl Starguide {
         gained: &mut Vec<(String, u32)>,
     ) {
         let Some(cur) = snapshot_inv(host, player) else { return };
-        let prev = LAST_INV.get(host, holder_of(player)).unwrap_or_default();
-        let d = inv::diff(&prev, &cur);
+        let prev = LAST_INV.get(host, holder_of(player));
+        let d = inv::diff(prev.as_deref(), &cur);
         // have 每次都喂：任务后接上时，「你本来就有的东西」也要能算数
         *have = d.have;
         *gained = d.gained;
-        if cur != prev {
+        if prev.as_deref() != Some(cur.as_slice()) {
             let _ = LAST_INV.set(host, holder_of(player), cur);
         }
     }

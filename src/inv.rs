@@ -43,28 +43,33 @@ fn totals(slots: &[Slot]) -> BTreeMap<&str, u32> {
     m
 }
 
-/// 计算差分。`prev` 允许为空（第一次看到该玩家：把「全部现存」当 have，gained 记 0）。
-pub fn diff(prev: &[Slot], cur: &[Slot]) -> Diff {
+/// 计算差分。
+///
+/// - `prev = None`：**第一次**看到该玩家（还没有快照）⇒ 把「全部现存」当 `have`，`gained` 记 0。
+/// - `prev = Some(上一帧)`：正常差分；上一帧是**空背包**（东西都丢光了）时要如实报 `gained`
+///   —— 所以「没有快照」和「快照是空的」必须用 `Option` 区分开。
+pub fn diff(prev: Option<&[Slot]>, cur: &[Slot]) -> Diff {
     let now = totals(cur);
-    let before = totals(prev);
     let mut have = Vec::with_capacity(now.len());
     let mut gained = Vec::new();
-    for (item, n) in &now {
-        have.push(((*item).to_string(), *n));
-        let was = before.get(item).copied().unwrap_or(0);
-        if *n > was {
-            gained.push(((*item).to_string(), *n - was));
+    match prev {
+        None => {
+            for (item, n) in &now {
+                have.push(((*item).to_string(), *n));
+            }
+        }
+        Some(prev) => {
+            let before = totals(prev);
+            for (item, n) in &now {
+                have.push(((*item).to_string(), *n));
+                let was = before.get(item).copied().unwrap_or(0);
+                if *n > was {
+                    gained.push(((*item).to_string(), *n - was));
+                }
+            }
         }
     }
-    if was_empty(prev) {
-        // 第一次快照：不把「登录前就有的东西」记成「刚刚获得」
-        gained.clear();
-    }
     Diff { have, gained }
-}
-
-fn was_empty(slots: &[Slot]) -> bool {
-    slots.iter().all(|s| s.count == 0 || s.item.is_empty())
 }
 
 /// 某物品在快照里的总数。
@@ -88,7 +93,7 @@ mod tests {
             ("", 0),
             ("minecraft:stone", 3),
         ]);
-        let d = diff(&[], &cur);
+        let d = diff(None, &cur);
         assert_eq!(
             d.have,
             vec![("minecraft:oak_log".to_string(), 16), ("minecraft:stone".to_string(), 3)]
@@ -99,7 +104,7 @@ mod tests {
     #[test]
     fn first_snapshot_does_not_report_gains() {
         let cur = snap(&[("minecraft:diamond", 5)]);
-        let d = diff(&[], &cur);
+        let d = diff(None, &cur);
         assert!(d.gained.is_empty(), "logging in with items is not 'obtaining' them");
         assert_eq!(d.have, vec![("minecraft:diamond".to_string(), 5)]);
     }
@@ -108,7 +113,7 @@ mod tests {
     fn gains_are_positive_deltas() {
         let prev = snap(&[("minecraft:oak_log", 4), ("minecraft:dirt", 10)]);
         let cur = snap(&[("minecraft:oak_log", 12), ("minecraft:dirt", 2), ("minecraft:stick", 1)]);
-        let d = diff(&prev, &cur);
+        let d = diff(Some(&prev), &cur);
         assert_eq!(
             d.gained,
             vec![("minecraft:oak_log".to_string(), 8), ("minecraft:stick".to_string(), 1)]
@@ -122,9 +127,9 @@ mod tests {
         let a = snap(&[("minecraft:oak_log", 8)]);
         let b: Vec<Slot> = vec![];
         let c = snap(&[("minecraft:oak_log", 8)]);
-        let d1 = diff(&a, &b);
+        let d1 = diff(Some(&a), &b);
         assert!(d1.gained.is_empty());
-        let d2 = diff(&b, &c);
+        let d2 = diff(Some(&b), &c);
         // 目前会算成「又获得 8 根」——反刷扣减等 player_destroy_item 钩子接上（见文件头 TODO）
         assert_eq!(d2.gained, vec![("minecraft:oak_log".to_string(), 8)]);
     }
@@ -132,7 +137,7 @@ mod tests {
     #[test]
     fn diff_is_sorted_and_empty_slots_ignored() {
         let cur = snap(&[("", 0), ("minecraft:bread", 3), ("", 5)]);
-        let d = diff(&[], &cur);
+        let d = diff(None, &cur);
         assert_eq!(d.have, vec![("minecraft:bread".to_string(), 3)]);
         assert_eq!(count_of(&cur, "minecraft:bread"), 3);
         assert_eq!(count_of(&cur, "minecraft:apple"), 0);
