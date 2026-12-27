@@ -1,0 +1,65 @@
+name: precompile-now
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        required: true
+        type: string
+      game_build:
+        required: false
+        default: e8f7d1528fd3384287110e52b62f770e0bae0df6
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  precompile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Download CI smod and submit to Starling /v2/mod precompile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          GAME_BUILD: ${{ inputs.game_build }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${{ github.repository }}"
+          aid=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/actions/runs/$RUN_ID/artifacts?name=starguide-build" | python3 -c "import sys,json;d=json.load(sys.stdin);arts=[a for a in d.get('artifacts',[]) if not a.get('expired')];assert arts,'no artifact';print(arts[0]['id'])")
+          echo "artifact id=$aid"
+          mkdir -p /tmp/art && cd /tmp/art
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/actions/artifacts/$aid/zip" -o art.zip
+          python3 -c "import zipfile;zipfile.ZipFile('art.zip').extractall('.')"
+          ls -la target/sunrise-mod/
+          smod="target/sunrise-mod/starguide.smod"
+          test -f "$smod"
+          sha=$(sha256sum "$smod" | cut -d' ' -f1)
+          job="${sha:0:32}.arm64-v8a"
+          echo "smod sha256=$sha job=$job" | tee /tmp/jobinfo.txt
+          server="https://starling-compile.starling-client.workers.dev"
+          ans=$(curl -fsSL -X POST -H 'Content-Type: application/octet-stream' --data-binary @"$smod" \
+            "$server/v2/mod?build=${GAME_BUILD}&abi=arm64-v8a")
+          echo "submit answer: $ans"
+          ok=0
+          for i in $(seq 1 240); do
+            if curl -fsSL "https://github.com/starling-client/mod-builds/releases/download/mods-${GAME_BUILD}/$job.json" -o /tmp/ans.json 2>/dev/null; then
+              state=$(python3 -c "import json;print(json.load(open('/tmp/ans.json')).get('state',''))")
+              echo "[$i] state=$state"
+              if [ "$state" = "done" ]; then ok=1; cat /tmp/ans.json; echo; break; fi
+              if [ "$state" != "queued" ] && [ "$state" != "running" ] && [ -n "$state" ]; then
+                echo "PRECOMPILE FAILED state=$state"; cat /tmp/ans.json; exit 1
+              fi
+            else
+              echo "[$i] polling release json..."
+            fi
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then echo "timed out waiting for precompile"; exit 1; fi
+          echo "### PRECOMPILE OK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- smod sha256: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- job: \`$job\`" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/ans.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
