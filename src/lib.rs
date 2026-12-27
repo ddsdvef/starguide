@@ -711,10 +711,10 @@ impl Hooks for Starguide {
         // `CommandInvocation { literals: Vec<String>, arguments: Vec<CommandArgument>, .. }`
         // （`crates/horizon-mod-vocab/src/command/mod.rs`）
         let cmd = &event.command;
-        if cmd.literals.first().copied() != Some("starguide") {
+        if cmd.literals.first().map(String::as_str) != Some("starguide") {
             return Flow::Continue;
         }
-        let sub = cmd.literals.get(1).copied().unwrap_or("");
+        let sub = cmd.literals.get(1).map(String::as_str).unwrap_or("");
         let Some(player) = source_player(event) else {
             let _ = host
                 .commands()
@@ -805,7 +805,7 @@ impl Hooks for Starguide {
                 st.track = -1;
                 let _ = STATE.set(host, holder_of(player), st);
             }
-            "bounty" => match cmd.literals.get(2).copied() {
+            "bounty" => match cmd.literals.get(2).map(String::as_str) {
                 Some("take") => {
                     let seed = self.now() as u64;
                     let used = st.bounties.iter().filter(|s| !s.is_empty()).count();

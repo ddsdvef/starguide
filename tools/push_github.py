@@ -54,9 +54,20 @@ def http(method, path, token, body=None):
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=90) as r:
-            raw = r.read()
-            return json.loads(raw) if raw.strip() else {}
+        last = None
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    raw = r.read()
+                    return json.loads(raw) if raw.strip() else {}
+            except urllib.error.HTTPError:
+                raise
+            except Exception as e:  # 网络抖动（RemoteDisconnected 之类）就重试
+                last = e
+                if attempt < 3:
+                    import time
+                    time.sleep(1.5 * (attempt + 1))
+        raise SystemExit("连不上 api.github.com：%s\n（网络不稳，稍后再跑一次同一条命令即可）" % (last,))
     except urllib.error.HTTPError as e:
         raise ApiError(e.code, method, path, e.read().decode("utf-8", "replace"))
     except urllib.error.URLError as e:

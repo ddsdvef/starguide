@@ -58,6 +58,11 @@ jobs:
     needs: selfcheck
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    # 这一步永远以「成功」收尾（失败信息写进 Step Summary + 注解），真正的红叉交给后面的 gate job：
+    # 否则 job 一红，actions/cache 的 post 步骤（保存缓存）就被跳过，
+    # 变成「编译失败一次 → 缓存也没存 → 下次再编 8 分钟」的死循环。
+    outputs:
+      result: ${{ steps.summary.outputs.result }}
     steps:
       - uses: actions/checkout@v4
 
@@ -188,7 +193,9 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           done
-          exit $fail
+          # 不在这里 exit 1：让 build job 以成功结束，缓存才能被 post 步骤保存下来。
+          # 真正的红叉由下面的 gate job 打。
+          echo "result=$fail" >> "$GITHUB_OUTPUT"
 
       - name: 上传 .hmod 与日志
         if: always()
@@ -203,3 +210,18 @@ jobs:
             build.log
           if-no-files-found: warn
           retention-days: 30
+
+  gate:
+    name: 结果闸门
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 任何一步失败就把这次运行标红
+        run: |
+          set -euo pipefail
+          echo "build.result = ${{ needs.build.outputs.result }}"
+          if [ "${{ needs.build.outputs.result }}" != "0" ]; then
+            echo "::error::编译校验有失败的步骤 —— 点开 build job 的 Summary，里面贴了失败日志末尾 80 行"
+            exit 1
+          fi
