@@ -51,6 +51,7 @@ pub enum Corner {
     TopLeft,
     TopRight,
     BottomLeft,
+    BottomRight,
 }
 
 /// HUD 追踪层的矩形：紧凑模式 1 行，否则 3 行（标题 + 当前步 + 提示）。
@@ -61,10 +62,10 @@ pub fn hud_tracker(size: [f32; 2], corner: Corner, compact: bool, scale: f32) ->
     let h = (lines * 10.0 + 8.0) * s;
     let x = match corner {
         Corner::TopLeft | Corner::BottomLeft => 4.0,
-        Corner::TopRight => size[0] - w - 4.0,
+        Corner::TopRight | Corner::BottomRight => size[0] - w - 4.0,
     };
     let y = match corner {
-        Corner::BottomLeft => size[1] - h - 4.0,
+        Corner::BottomLeft | Corner::BottomRight => size[1] - h - 4.0,
         _ => 4.0,
     };
     Rect::new(x, y, w, h)

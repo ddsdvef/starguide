@@ -37,6 +37,14 @@ pub struct StateBlob {
     pub flags: i32,
     pub act: Vec<u8>,
     pub bty: Vec<u8>,
+    pub cmp: Vec<u8>,
+    pub mrk: Vec<u8>,
+    pub wcd: i32,
+    pub hth: i32,
+    pub gld: i32,
+    pub rday: i32,
+    pub bed: Vec<u8>,
+    pub dday: i32,
 }
 
 /// 活跃步骤 → 12 字节/步（小端）。
@@ -130,6 +138,14 @@ pub fn to_blob(s: &PlayerState) -> StateBlob {
         flags: s.flags as i32,
         act: act_to_bytes(&s.active),
         bty: bounties_to_bytes(&s.bounties),
+        cmp: crate::compendium::to_bytes(&s.compendium),
+        mrk: crate::boons::marks_to_bytes(&s.marks),
+        wcd: s.warp_left.min(i32::MAX as u32) as i32,
+        hth: s.hearth_left.min(i32::MAX as u32) as i32,
+        gld: s.glide_left.min(i32::MAX as u32) as i32,
+        rday: s.recall_day,
+        bed: s.last_bed.as_ref().map(|m| m.to_bytes()).unwrap_or_default(),
+        dday: s.dawn_day,
     }
 }
 
@@ -156,6 +172,14 @@ pub fn from_blob(b: &StateBlob) -> PlayerState {
         quests_done: b.qn.max(0) as u32,
         flags: b.flags.max(0) as u32,
         bounties: bounties_from_bytes(&b.bty),
+        compendium: crate::compendium::from_bytes(&b.cmp),
+        marks: crate::boons::marks_from_bytes(&b.mrk),
+        warp_left: b.wcd.max(0) as u32,
+        hearth_left: b.hth.max(0) as u32,
+        glide_left: b.gld.max(0) as u32,
+        recall_day: b.rday,
+        last_bed: crate::boons::Mark::from_bytes(&b.bed),
+        dawn_day: b.dday,
     };
     migrate(s)
 }
@@ -164,9 +188,9 @@ pub fn from_blob(b: &StateBlob) -> PlayerState {
 fn migrate(mut s: PlayerState) -> PlayerState {
     while s.version < STATE_VERSION {
         match s.version {
-            0 => {
-                // v0 没有 days/qn 之外的差别；统一抬到 1
-                s.version = 1;
+            0 | 1 => {
+                // v0/v1 没有图鉴、星标、冷却等字段（缺字段解码时已给默认值），抬到最新版
+                s.version = crate::state::STATE_VERSION;
             }
             _ => {
                 s.version = STATE_VERSION;
@@ -195,6 +219,13 @@ mod tests {
         s.flags = 1;
         s.active.push(ActiveStep { quest: 3, step: 1, count: 7, started: 1000, hinted: 2 });
         s.active.push(ActiveStep { quest: 9, step: 0, count: 0, started: 2000, hinted: 0 });
+        s.compendium.push("minecraft:zombie".to_string());
+        s.marks[0] = Some(crate::boons::Mark { dim: "minecraft:overworld".into(), x: 12, y: 65, z: -34, yaw: 45.0 });
+        s.warp_left = 45;
+        s.hearth_left = 20;
+        s.glide_left = 2;
+        s.recall_day = 12;
+        s.last_bed = Some(crate::boons::Mark { dim: "minecraft:overworld".into(), x: 1, y: 70, z: 2, yaw: 0.0 });
         s
     }
 

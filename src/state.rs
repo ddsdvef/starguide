@@ -18,7 +18,7 @@
 //! 编解码（`Compound`/`Tag`）等接上 SDK 的 mod_api 时在 lib.rs 里补；
 //! 这一层只放「形状 + 纯逻辑 + 测试」，因为它是唯一会被状态机反复读写的数据。
 
-pub const STATE_VERSION: u32 = 1;
+pub const STATE_VERSION: u32 = 3;
 /// 任务位集容量：新增任务只能往后追加，**永不复用下标**（删任务留空位）。
 pub const MAX_QUESTS: usize = 512;
 pub const WORDS: usize = MAX_QUESTS / 64;
@@ -62,6 +62,22 @@ pub struct PlayerState {
     pub flags: u32,
     /// 委托槽（最多 `bounty::SLOTS` 个；空槽的 `index` = `bounty::EMPTY`）
     pub bounties: Vec<crate::bounty::Slot>,
+    /// 星图志已收录的条目 id（60 生物 + 120 方块 + 40 群系 + 200 物品，最多 420 条）
+    pub compendium: Vec<String>,
+    /// 荒径的两个星标（槽 0 / 槽 1）
+    pub marks: [Option<crate::boons::Mark>; 2],
+    /// 荒径传送剩余冷却秒数（每秒服务端减 1）
+    pub warp_left: u32,
+    /// 余温加速剩余秒数
+    pub hearth_left: u32,
+    /// 星翼滑翔推进剩余秒数
+    pub glide_left: u32,
+    /// 星引归途上次使用的游戏日序号（-1 = 从未使用）
+    pub recall_day: i32,
+    /// 上次睡过的床（维度 + 坐标 + 朝向），星引归途的传送目标
+    pub last_bed: Option<crate::boons::Mark>,
+    /// 晨露上次触发的游戏日序号（-1 = 从未触发）
+    pub dawn_day: i32,
 }
 
 impl Default for PlayerState {
@@ -78,6 +94,14 @@ impl Default for PlayerState {
             quests_done: 0,
             flags: 0,
             bounties: Vec::new(),
+            compendium: Vec::new(),
+            marks: [None, None],
+            warp_left: 0,
+            hearth_left: 0,
+            glide_left: 0,
+            recall_day: -1,
+            last_bed: None,
+            dawn_day: -1,
         }
     }
 }

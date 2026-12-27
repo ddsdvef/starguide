@@ -10,8 +10,12 @@
 
 #![deny(unsafe_code)]
 
+mod boons;
 mod bounty;
 mod chart;
+mod compendium;
+mod compendium_gen;
+mod describe;
 mod engine;
 mod focus;
 mod hints;
@@ -20,10 +24,14 @@ mod pack_gen;
 mod persist;
 mod quest;
 mod reward;
+mod screen;
+mod shop;
 mod state;
 mod tag_gen;
 mod ui;
+mod ui_theme;
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -73,6 +81,14 @@ fn encode_state(st: &PlayerState, _cx: &CodecContext) -> Result<Option<Compound>
             ("fl".into(), Tag::Int(b.flags)),
             ("act".into(), Tag::ByteArray(b.act)),
             ("bty".into(), Tag::ByteArray(b.bty)),
+            ("cmp".into(), Tag::ByteArray(b.cmp)),
+            ("mrk".into(), Tag::ByteArray(b.mrk)),
+            ("wcd".into(), Tag::Int(b.wcd)),
+            ("hth".into(), Tag::Int(b.hth)),
+            ("gld".into(), Tag::Int(b.gld)),
+            ("rday".into(), Tag::Int(b.rday)),
+            ("bed".into(), Tag::ByteArray(b.bed)),
+            ("dday".into(), Tag::Int(b.dday)),
         ]
         .into(),
     ))
@@ -91,6 +107,14 @@ fn decode_state(c: &Compound, _cx: &CodecContext) -> Result<PlayerState, Attachm
     b.flags = get_int(c, "fl").unwrap_or(0);
     b.act = get_bytes(c, "act").unwrap_or_default();
     b.bty = get_bytes(c, "bty").unwrap_or_default();
+    b.cmp = get_bytes(c, "cmp").unwrap_or_default();
+    b.mrk = get_bytes(c, "mrk").unwrap_or_default();
+    b.wcd = get_int(c, "wcd").unwrap_or(0);
+    b.hth = get_int(c, "hth").unwrap_or(0);
+    b.gld = get_int(c, "gld").unwrap_or(0);
+    b.rday = get_int(c, "rday").unwrap_or(-1);
+    b.bed = get_bytes(c, "bed").unwrap_or_default();
+    b.dday = get_int(c, "dday").unwrap_or(-1);
     Ok(persist::from_blob(&b))
 }
 
@@ -115,6 +139,20 @@ fn state_set(host: &mut dyn Host, player: PlayerRef, st: PlayerState) {
     if let Some(k) = STATE_KEY.get() {
         let _ = k.set(host, holder_of(player), st);
     }
+}
+
+/// 客户端读服务器同步过来的本地玩家进度副本。
+fn client_state(host: &mut dyn ClientHost) -> Option<PlayerState> {
+    let p = host.local_player()?;
+    let k = STATE_KEY.get()?;
+    k.get(host, holder_of(p), |v| v.clone()).ok()
+}
+
+/// 由网络实体 id 找到真实在线玩家（不回落到「当前操作玩家」，防止多人服串号）。
+fn player_by_entity(host: &mut dyn ServerHost, entity_id: u32) -> Option<PlayerRef> {
+    let e = host.entity(entity_id)?;
+    let uuid = e.uuid(host)?;
+    host.player(uuid)
 }
 
 fn inv_get_existing(host: &mut dyn Host, player: PlayerRef) -> Option<Vec<inv::Slot>> {
@@ -145,9 +183,15 @@ static SET_HUD_SHOWN: OnceLock<SettingKey> = OnceLock::new();
 static SET_HUD_COMPACT: OnceLock<SettingKey> = OnceLock::new();
 static SET_SFX: OnceLock<SettingKey> = OnceLock::new();
 static SET_HINTS: OnceLock<SettingKey> = OnceLock::new();
+static SET_HUD_SCALE: OnceLock<SettingKey> = OnceLock::new();
+static SET_HUD_CORNER: OnceLock<SettingKey> = OnceLock::new();
+
+pub(crate) fn big_text_on(host: &dyn Host) -> bool {
+    setting_bool_or(&SET_BIG_TEXT, host, false)
+}
 static SET_BIG_TEXT: OnceLock<SettingKey> = OnceLock::new();
 
-fn setting_specs() -> [(SettingSpec, &'static OnceLock<SettingKey>); 5] {
+fn setting_specs() -> [(SettingSpec, &'static OnceLock<SettingKey>); 7] {
     [
         (
             SettingSpec::toggle("hud_shown", "starguide.setting.hud_shown", true)
@@ -174,10 +218,30 @@ fn setting_specs() -> [(SettingSpec, &'static OnceLock<SettingKey>); 5] {
                 .tooltip("starguide.setting.big_text.tooltip"),
             &SET_BIG_TEXT,
         ),
+        (
+            SettingSpec::range("hud_scale", "starguide.setting.hud_scale", 0.75, 2.0, 0.05, 1.0)
+                .tooltip("starguide.setting.hud_scale.tooltip"),
+            &SET_HUD_SCALE,
+        ),
+        (
+            SettingSpec::choice(
+                "hud_corner",
+                "starguide.setting.hud_corner",
+                vec![
+                    "starguide.ui.corner_tl",
+                    "starguide.ui.corner_tr",
+                    "starguide.ui.corner_bl",
+                    "starguide.ui.corner_br",
+                ],
+                0,
+            )
+            .tooltip("starguide.setting.hud_corner.tooltip"),
+            &SET_HUD_CORNER,
+        ),
     ]
 }
 
-fn setting_bool_or(cell: &'static OnceLock<SettingKey>, host: &dyn ClientHost, default: bool) -> bool {
+fn setting_bool_or(cell: &'static OnceLock<SettingKey>, host: &dyn Host, default: bool) -> bool {
     match cell.get() {
         Some(k) => host.setting_bool(*k).unwrap_or(default),
         None => default,
@@ -192,45 +256,128 @@ fn setting_bool_or(cell: &'static OnceLock<SettingKey>, host: &dyn ClientHost, d
 static CLOCK: AtomicU32 = AtomicU32::new(0);
 /// 客户端：关屏请求（输入钩子只读 host）。
 static CLOSE_SCREEN: AtomicBool = AtomicBool::new(false);
-/// 客户端：待发命令（下一 tick 的 `client_tick_pre` 里发）。
-static PENDING: Mutex<Option<String>> = Mutex::new(None);
+/// 客户端：待发命令队列（FIFO，避免同一帧连点互相覆盖）。
+static PENDING: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+/// 客户端 → 服务端表现层事件计数（星点动画节拍）。
+static FRAME_TICK: AtomicU32 = AtomicU32::new(0);
+/// 网络实体 id → (玩家 uuid, 星辉位集, 余温剩余秒, 星翼冲刺剩余秒)。
+/// 给 `living_speed` / `living_fall` / `living_flying_speed` 这类没有 Host 的钩子和客户端预测共用。
+static BOON_CACHE: Mutex<Option<HashMap<u32, (u128, u32, u32, u32)>>> = Mutex::new(None);
+/// 玩家 uuid → 最近一次受伤时的服务端 tick（归途「非战斗状态」判定）。
+static HURT_AT: Mutex<Option<HashMap<u128, u32>>> = Mutex::new(None);
+/// 玩家 uuid → 上次获得星焰抗火时的 tick（避免传送门反复触发）。
+static EMBER_CD: Mutex<Option<HashMap<u128, u32>>> = Mutex::new(None);
+
+fn set_hearth_cache(uuid: u128, hearth_left: u32, glide_left: Option<u32>) {
+    if let Ok(mut g) = BOON_CACHE.lock() {
+        if let Some(m) = g.as_mut() {
+            for v in m.values_mut() {
+                if v.0 == uuid {
+                    v.2 = hearth_left;
+                    if let Some(gl) = glide_left {
+                        v.3 = gl;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn set_glide_cache(uuid: u128, glide_left: u32) {
+    if let Ok(mut g) = BOON_CACHE.lock() {
+        if let Some(m) = g.as_mut() {
+            for v in m.values_mut() {
+                if v.0 == uuid {
+                    v.3 = glide_left;
+                }
+            }
+        }
+    }
+}
+/// 玩家 uuid → (游戏日序号, 当天深脉挖矿已产出的星屑) —— 防止刷矿。
+static ORE_DUST_DAY: Mutex<Option<HashMap<u128, (i32, i32)>>> = Mutex::new(None);
+
+fn boon_cache_put(entity_id: u32, uuid: u128, st: &PlayerState) {
+    if let Ok(mut g) = BOON_CACHE.lock() {
+        let m = g.get_or_insert_with(HashMap::new);
+        m.insert(entity_id, (uuid, st.boons, st.hearth_left, st.glide_left));
+    }
+}
+
+fn boon_cache_get(entity_id: u32) -> Option<(u128, u32, u32, u32)> {
+    BOON_CACHE.lock().ok()?.as_ref()?.get(&entity_id).copied()
+}
 /// 客户端星图屏状态。
 static UI: OnceLock<Mutex<ChartUi>> = OnceLock::new();
 
-fn ui() -> &'static Mutex<ChartUi> {
+pub(crate) fn ui() -> &'static Mutex<ChartUi> {
     UI.get_or_init(|| Mutex::new(ChartUi::default()))
+}
+
+pub(crate) fn close_flag() -> &'static AtomicBool {
+    &CLOSE_SCREEN
+}
+
+pub(crate) fn next_frame() -> u32 {
+    FRAME_TICK.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+}
+
+pub(crate) fn now_frame_value() -> u32 {
+    FRAME_TICK.load(Ordering::Relaxed)
+}
+
+pub(crate) fn server_day_now() -> i32 {
+    (Starguide::now() / hints::DAY) as i32
 }
 
 /// 星图屏上一个控件的行为。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Act {
-    /// 切到第 n 章
+pub(crate) enum Act {
+    Tab(ui_theme::Tab),
     Chip(usize),
-    /// 选中本章第 n 个节点
     Node(usize),
-    /// 追踪选中的任务
     Track,
-    /// 问提示
+    Untrack,
     Hint,
-    /// 关屏
+    Skip,
     Close,
-    /// 只显示，不响应
-    Info,
+    BountyTake(u16),
+    BountyDrop(usize),
+    ShopBuy(usize),
+    BoonSelect(usize),
+    CompKind(usize),
+    Recall,
+    Mark(usize),
+    Warp(usize),
+    DismissNotice,
 }
 
 /// 星图屏的客户端状态。
-struct ChartUi {
-    /// 服务器同步过来的进度（`client_tick_pre` 刷新）
-    state: Option<PlayerState>,
-    chapter: usize,
-    selected: usize,
-    /// 上一次渲染时算出的可点矩形（鼠标命中用）
-    hits: Vec<(ui::Rect, Act)>,
+pub(crate) struct ChartUi {
+    pub state: Option<PlayerState>,
+    pub tab: ui_theme::Tab,
+    pub chapter: usize,
+    pub selected: usize,
+    pub boon_sel: usize,
+    pub comp_kind: usize,
+    pub scroll: f32,
+    pub notice: Option<(String, u32)>,
+    pub hits: Vec<(ui_theme::Rect, Act)>,
 }
 
 impl Default for ChartUi {
     fn default() -> Self {
-        Self { state: None, chapter: 0, selected: 0, hits: Vec::new() }
+        Self {
+            state: None,
+            tab: ui_theme::Tab::Chart,
+            chapter: 0,
+            selected: 0,
+            boon_sel: 0,
+            comp_kind: 0,
+            scroll: 0.0,
+            notice: None,
+            hits: Vec::new(),
+        }
     }
 }
 
@@ -305,13 +452,20 @@ impl Starguide {
                 }
             }
         }
-        let hint = Self::tick_hint(&mut st, now);
+        let hint = if setting_bool_or(&SET_HINTS, host, true) {
+            Self::tick_hint(&mut st, now)
+        } else {
+            None
+        };
+        let comp_news = compendium::collect_milestones(&mut st);
 
         if st == before {
+            boon_cache_put(player.entity().id(), player.uuid(), &st);
             return p;
         }
-        state_set(host, player, st);
-        Self::celebrate(host, player, &p, &actions, &news);
+        state_set(host, player, st.clone());
+        boon_cache_put(player.entity().id(), player.uuid(), &st);
+        Self::celebrate(host, player, &p, &actions, &news, &comp_news);
         Self::show_hint(host, player, hint);
         p
     }
@@ -384,6 +538,9 @@ impl Starguide {
             );
         } else {
             let _ = player.action_bar(host, text);
+            if setting_bool_or(&SET_SFX, host, true) {
+                Self::run_as(host, player, "/playsound minecraft:ui.button.click player @s ~ ~ ~ 0.5 1.5");
+            }
         }
     }
 
@@ -394,6 +551,7 @@ impl Starguide {
         p: &engine::Progress,
         actions: &[reward::Action],
         news: &BountyNews,
+        comp_news: &[(usize, usize, i32)],
     ) {
         for cmd in reward::commands(actions) {
             Self::run_as(host, player, &cmd);
@@ -414,11 +572,25 @@ impl Starguide {
                 vec![Text::translate(&format!("starguide.quest.{}.title", q.id), vec![])],
             );
             let _ = player.action_bar(host, text);
-            Self::run_as(
+            if setting_bool_or(&SET_SFX, host, true) {
+                Self::run_as(
+                    host,
+                    player,
+                    "/playsound minecraft:entity.player.levelup player @s ~ ~ ~ 1 1.4",
+                );
+            }
+        }
+        for (ki, mi, dust) in comp_news {
+            let kind = compendium_gen::KINDS.get(*ki).copied().unwrap_or("mobs");
+            let title = Text::translate(&format!("starguide.compendium.{kind}"), vec![]);
+            let pct = compendium_gen::MILESTONES.get(*mi).copied().unwrap_or(30);
+            let _ = player.tell(
                 host,
-                player,
-                "/playsound minecraft:entity.player.levelup player @s ~ ~ ~ 1 1.4",
+                Text::translate("starguide.msg.compendium_milestone", vec![title, Text::literal(pct.to_string()), Text::literal(dust.to_string())]),
             );
+            if setting_bool_or(&SET_SFX, host, true) {
+                Self::run_as(host, player, "/playsound minecraft:block.amethyst_block.chime player @s ~ ~ ~ 0.8 1.4");
+            }
         }
         for ci in &p.chapters_lit {
             let Some(ch) = pack_gen::CHAPTERS.get(*ci as usize) else { continue };
@@ -516,45 +688,51 @@ impl Starguide {
         }
     }
 
-    fn queue_cmd(cmd: impl Into<String>) {
+    pub(crate) fn queue_cmd(cmd: impl Into<String>) {
         if let Ok(mut p) = PENDING.lock() {
-            *p = Some(cmd.into());
+            let q = &mut *p;
+            if q.len() < 8 {
+                q.push_back(cmd.into());
+            }
         }
     }
 
-    /// 星图屏上点了一下（在 `screen_mouse_button_pressed_pre` 里调）。
-    fn screen_click(x: f32, y: f32) {
-        let Ok(mut guard) = ui().lock() else { return };
-        let u = &mut *guard;
-        let mut act = None;
-        for (r, a) in &u.hits {
-            if r.contains(x, y) {
-                act = Some(*a);
-                break;
-            }
-        }
-        match act {
-            Some(Act::Chip(i)) => {
-                u.chapter = i;
-                u.selected = 0;
-            }
-            Some(Act::Node(i)) => {
-                u.selected = i;
-            }
-            Some(Act::Track) => {
-                if let Some(qi) = chart::chapter_quests(u.chapter).get(u.selected) {
-                    let q = &pack_gen::QUESTS[*qi as usize];
-                    Self::queue_cmd(format!("/starguide track {}", q.id));
-                }
-            }
-            Some(Act::Hint) => {
-                Self::queue_cmd("/starguide hint".to_string());
-            }
-            Some(Act::Close) => {
-                CLOSE_SCREEN.store(true, Ordering::Relaxed);
-            }
-            Some(Act::Info) | None => {}
-        }
+
+}
+
+
+/// 服务端：批量记录图鉴发现（只改附件一次，并自动结算里程碑）。
+fn record_compendium(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    blocks: &[String],
+    items: &[String],
+    biomes: &[String],
+) {
+    let Some(mut st) = state_get(host, player) else { return };
+    let before_len = st.compendium.len();
+    for b in blocks {
+        compendium::record(&mut st, b);
+    }
+    for i in items {
+        compendium::record(&mut st, i);
+    }
+    for b in biomes {
+        compendium::record(&mut st, b);
+    }
+    let news = compendium::collect_milestones(&mut st);
+    if st.compendium.len() != before_len || !news.is_empty() {
+        state_set(host, player, st.clone());
+        boon_cache_put(player.entity().id(), player.uuid(), &st);
+        let news_empty = BountyNews::default();
+        Starguide::celebrate(
+            host,
+            player,
+            &engine::Progress::new(),
+            &[],
+            &news_empty,
+            &news,
+        );
     }
 }
 
@@ -598,6 +776,34 @@ impl ItemPart for SkipScrollPart {
     fn use_item(&self, host: HostSide<'_>, _event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
         if let HostSide::Server(host) = host {
             use_and_consume(host, "/starguide skip", "starguide:skip_scroll");
+        }
+        None
+    }
+}
+
+/// `starguide:star_dust`：右键捏碎 1 个结晶，换成 3 点星屑货币（商店回购价 4 点，无套利）。
+struct StarDustPart;
+
+#[mod_api::sunrise_part]
+impl ItemPart for StarDustPart {
+    fn use_item(&self, host: HostSide<'_>, _event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        if let HostSide::Server(host) = host {
+            if let Some(p) = host.players().acting_player() {
+                let mut ok = false;
+                if let Some(mut st) = state_get(host, p) {
+                    st.dust = st.dust.saturating_add(shop::CRYSTAL_VALUE);
+                    state_set(host, p, st);
+                    ok = true;
+                }
+                if ok {
+                    Starguide::run_as(host, p, "/clear @s starguide:star_dust 1");
+                    if setting_bool_or(&SET_SFX, host, true) {
+                        Starguide::run_as(host, p, "/playsound minecraft:block.amethyst_block.break player @s ~ ~ ~ 0.7 1.4");
+                    }
+                    let _ = p.action_bar(host, Text::translate("starguide.msg.dust_gain", vec![Text::literal(shop::CRYSTAL_VALUE.to_string())]));
+                    return Some(InteractionResult::Consume);
+                }
+            }
         }
         None
     }
@@ -671,12 +877,15 @@ impl Hooks for Starguide {
         let _ = r.item_part(hint_scroll, HintScrollPart);
         let skip_scroll = r.item_key("starguide:skip_scroll");
         let _ = r.item_part(skip_scroll, SkipScrollPart);
+        let star_dust = r.item_key("starguide:star_dust");
+        let _ = r.item_part(star_dust, StarDustPart);
     }
 
     // ------------------------------ 命令 ------------------------------
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::new("starguide progress").executes(|h, _, inv| run_cmd(h, inv)));
         event.commands.push(Command::new("starguide hint").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide hint <quest:word>").executes(|h, _, inv| run_cmd(h, inv)));
         event.commands.push(
             Command::new("starguide track <quest:word>").executes(|h, _, inv| run_cmd(h, inv)),
         );
@@ -689,6 +898,12 @@ impl Hooks for Starguide {
             Command::new("starguide bounty drop <slot:integer>").executes(|h, _, inv| run_cmd(h, inv)),
         );
         event.commands.push(Command::new("starguide skip").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide bounty pick <slot:integer>").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide shop <item:word>").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide recall").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide mark <slot:integer>").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide warp <slot:integer>").executes(|h, _, inv| run_cmd(h, inv)));
+        event.commands.push(Command::new("starguide skip <quest:word>").executes(|h, _, inv| run_cmd(h, inv)));
     }
 
     fn register_client_commands(
@@ -719,14 +934,24 @@ impl Hooks for Starguide {
         if CLOSE_SCREEN.swap(false, Ordering::Relaxed) && host.mod_screen() == Some(SCREEN) {
             host.mod_screen_close(SCREEN);
         }
-        let cmd = PENDING.lock().ok().and_then(|mut p| p.take());
-        if let Some(cmd) = cmd {
-            if host.playing() {
+        let cmds: Vec<String> = PENDING
+            .lock()
+            .ok()
+            .map(|mut q| {
+                let n = q.len().min(2);
+                q.drain(..n).collect()
+            })
+            .unwrap_or_default();
+        if host.playing() {
+            for cmd in cmds {
                 let _ = host.send_chat(&cmd);
             }
         }
         if host.playing() {
             if let Some(st) = client_state(host) {
+                if let Some(lp) = host.local_player() {
+                    boon_cache_put(lp.entity().id(), lp.uuid(), &st);
+                }
                 if let Ok(mut u) = ui().lock() {
                     if u.state.as_ref() != Some(&st) {
                         u.state = Some(st);
@@ -752,24 +977,139 @@ impl Hooks for Starguide {
             return Flow::Continue;
         }
         let m = event.screen.mouse;
-        Self::screen_click(m[0], m[1]);
+        screen::pointer_down(m[0], m[1]);
         Flow::Cancel
     }
 
-    /// HUD 追踪层：底板 + 真文字 + 两条进度条。
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseDraggedPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some(SCREEN) {
+            return Flow::Continue;
+        }
+        screen::pointer_drag(event.delta[0], event.delta[1]);
+        Flow::Cancel
+    }
+
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some(SCREEN) {
+            return Flow::Continue;
+        }
+        let m = event.screen.mouse;
+        screen::pointer_up(m[0], m[1]);
+        Flow::Cancel
+    }
+
+    fn screen_key_pressed_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some(SCREEN) {
+            return Flow::Continue;
+        }
+        let key = event.key;
+        if key == "key.keyboard.escape" {
+            CLOSE_SCREEN.store(true, Ordering::Relaxed);
+            return Flow::Cancel;
+        }
+        if !event.repeat {
+            match key {
+                "key.keyboard.k" => {
+                    CLOSE_SCREEN.store(true, Ordering::Relaxed);
+                    return Flow::Cancel;
+                }
+                "key.keyboard.tab" => {
+                    screen::cycle_tab();
+                    return Flow::Cancel;
+                }
+                "key.keyboard.left" | "key.keyboard.a" => {
+                    screen::step_selection(-1);
+                    return Flow::Cancel;
+                }
+                "key.keyboard.right" | "key.keyboard.d" => {
+                    screen::step_selection(1);
+                    return Flow::Cancel;
+                }
+                "key.keyboard.up" | "key.keyboard.w" => {
+                    screen::scroll_by(-48.0);
+                    return Flow::Cancel;
+                }
+                "key.keyboard.down" | "key.keyboard.s" => {
+                    screen::scroll_by(48.0);
+                    return Flow::Cancel;
+                }
+                _ => {}
+            }
+        }
+        Flow::Continue
+    }
+
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some(SCREEN) {
+            return Flow::Continue;
+        }
+        let dy = event.scroll[1];
+        if dy.abs() > 0.001 {
+            screen::scroll_by((-dy as f32) * 32.0);
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    /// HUD 追踪层：底板 + 真文字 + 两条进度条 + 星屑胶囊（位置、缩放、紧凑模式都可在设置里调）。
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         if !host.playing() || !setting_bool_or(&SET_HUD_SHOWN, host, true) {
             return;
         }
         let compact = setting_bool_or(&SET_HUD_COMPACT, host, false);
+        let scale = SET_HUD_SCALE
+            .get()
+            .and_then(|k| host.setting_f64(*k).ok())
+            .map(|v| v as f32)
+            .unwrap_or(1.0)
+            .clamp(0.75, 2.0);
+        let corner = match SET_HUD_CORNER.get().and_then(|k| host.setting_choice(*k).ok()).unwrap_or(0) {
+            1 => ui::Corner::TopRight,
+            2 => ui::Corner::BottomLeft,
+            3 => ui::Corner::BottomRight,
+            _ => ui::Corner::TopLeft,
+        };
         let draw = &mut *event.draw;
+        let [sw, sh] = draw.size();
+
+        let dust_txt = ui().lock().ok().and_then(|u| {
+            u.state.as_ref().map(|s| {
+                let t = Text::translate("starguide.hud.dust", vec![Text::literal(s.dust.to_string())]);
+                host.text_string(&t)
+            })
+        });
 
         let Some(v) = Self::hud_view() else {
             let line = Text::translate(Self::hud_idle_key(), vec![]);
             let s = host.text_string(&line);
-            let w = draw.text_width(&s).clamp(48.0, 240.0) + 12.0;
-            draw.fill([4.0, 4.0, w, 16.0], 0x8800_0000);
-            draw.text(&s, [8.0, 7.0], 0xFFB0_B8C8, false);
+            let w = (draw.text_width(&s).clamp(48.0, 240.0) + 12.0) * scale;
+            let h = 16.0 * scale;
+            let x = match corner {
+                ui::Corner::TopRight => sw - w - 4.0,
+                _ => 4.0,
+            };
+            let y = match corner {
+                ui::Corner::BottomLeft | ui::Corner::BottomRight => sh - h - 4.0,
+                _ => 4.0,
+            };
+            draw.fill([x, y, w, h], 0x8800_0000);
+            draw.text_scaled(&s, [x + 6.0 * scale, y + 3.5 * scale], scale, 0xFFB0_B8C8, false);
             return;
         };
 
@@ -791,34 +1131,61 @@ impl Hooks for Starguide {
         let first = host.text_string(&first);
         let second = second.map(|t| host.text_string(&t));
 
-        let w1 = draw.text_width(&first).clamp(48.0, 240.0);
-        let w2 = second.as_deref().map(|s| draw.text_width(s)).unwrap_or(0.0);
-        let w = (w1.max(w2) + 14.0).max(72.0);
-        let h = if compact { 16.0 } else { 38.0 };
-        let r = ui::Rect::new(4.0, 4.0, w, h);
+        let max_w = if corner == ui::Corner::TopLeft || matches!(corner, ui::Corner::BottomLeft) {
+            (sw * 0.46).max(80.0)
+        } else {
+            (sw * 0.46).max(80.0)
+        };
+        let w1 = (draw.text_width(&first) * scale).clamp(48.0, max_w - 14.0 * scale);
+        let w2 = second
+            .as_deref()
+            .map(|s| (draw.text_width(s) * scale).min(max_w - 14.0 * scale))
+            .unwrap_or(0.0);
+        let w = (w1.max(w2) + 14.0 * scale).max(72.0 * scale);
+        let base_h: f32 = if compact { 17.0 } else { 38.0 };
+        let h = base_h * scale;
+        let x = match corner {
+            ui::Corner::TopRight => sw - w - 4.0,
+            _ => 4.0,
+        };
+        let y = match corner {
+            ui::Corner::BottomLeft | ui::Corner::BottomRight => sh - h - 4.0,
+            _ => 4.0,
+        };
 
-        draw.fill_gradient([r.x, r.y, r.w, r.h], 0xB410_1420, 0x9008_0C14);
-        draw.text(&first, [r.x + 4.0, r.y + 3.0], 0xFFFF_FFFF, true);
+        draw.fill_gradient([x, y, w, h], 0xC414_1F3A, 0xA60A_1020);
+        draw.fill([x, y, 2.0, h], 0xFF7F_D4FF);
+        draw.fill([x, y, w, 1.0], 0x667F_D4FF);
+        draw.text_scaled(&first, [x + 5.0 * scale, y + 3.0 * scale], scale, 0xFFFF_FFFF, true);
         if let Some(second) = &second {
-            draw.text(second, [r.x + 4.0, r.y + 15.0], 0xFFCF_E8FF, false);
-            let bx = r.x + 4.0;
-            let bw = (r.w - 8.0).max(4.0);
-            let y1 = r.bottom() - 10.0;
-            draw.fill([bx, y1, bw, 3.0], 0x55_FFFF_FF);
-            let f1 = if v.total == 0 {
-                1.0
+            draw.text_scaled(second, [x + 5.0 * scale, y + 15.0 * scale], scale, 0xFFCF_E8FF, false);
+            let bx = x + 5.0 * scale;
+            let bw = (w - 10.0 * scale).max(4.0);
+            let y1 = y + 30.0 * scale;
+            draw.fill([bx, y1, bw, 3.0 * scale], 0x55_FFFF_FF);
+            let f1 = if v.total == 0 { 1.0 } else { (v.done as f32 / v.total as f32).clamp(0.0, 1.0) };
+            draw.fill([bx, y1, (bw * f1).max(1.0), 3.0 * scale], 0xCC_7FD4_FF);
+            let y2 = y + 35.0 * scale;
+            draw.fill([bx, y2, bw, 2.0 * scale], 0x44_FFFF_FF);
+            let f2 = if v.need == 0 { 1.0 } else { (v.cur as f32 / v.need as f32).clamp(0.0, 1.0) };
+            draw.fill([bx, y2, (bw * f2).max(1.0), 2.0 * scale], 0xAA_FFD4_66);
+        }
+
+        // 星屑胶囊放在追踪条下方（紧凑/非紧凑都不遮挡）
+        if let Some(dust_txt) = dust_txt {
+            let dh = 16.0 * scale;
+            let dy = y + h + 3.0;
+            let dy = if matches!(corner, ui::Corner::BottomLeft | ui::Corner::BottomRight) {
+                (y - dh - 3.0).max(2.0)
             } else {
-                (v.done as f32 / v.total as f32).clamp(0.0, 1.0)
+                dy
             };
-            draw.fill([bx, y1, (bw * f1).max(1.0), 3.0], 0xCC_7FD4_FF);
-            let y2 = r.bottom() - 5.0;
-            draw.fill([bx, y2, bw, 2.0], 0x44_FFFF_FF);
-            let f2 = if v.need == 0 {
-                1.0
-            } else {
-                (v.cur as f32 / v.need as f32).clamp(0.0, 1.0)
-            };
-            draw.fill([bx, y2, (bw * f2).max(1.0), 2.0], 0xAA_FFD4_66);
+            let tw = (draw.text_width(&dust_txt) * scale).clamp(30.0, 130.0) + 18.0 * scale;
+            let dx = if matches!(corner, ui::Corner::TopRight) { (x + w - tw).max(2.0) } else { x };
+            draw.fill([dx, dy, tw, dh], 0xB814_1B2E);
+            draw.fill([dx, dy + dh - 1.0, tw, 1.0], 0x66_FFD9_66);
+            draw.fill([dx + 5.0 * scale, dy + 5.0 * scale, 5.0 * scale, 5.0 * scale], 0xFFFF_D966);
+            draw.text_scaled(&dust_txt, [dx + 13.0 * scale, dy + 3.5 * scale], scale, 0xFFFF_D966, false);
         }
     }
 
@@ -858,6 +1225,27 @@ impl Hooks for Starguide {
             let biome = biome_of(host, p);
             let dist = distance_from_spawn(host, p);
 
+            // 每秒衰减冷却/加速计时，同步到缓存供无 Host 的移动钩子使用
+            if let Some(mut st0) = state_get(host, p) {
+                if st0.warp_left > 0 || st0.hearth_left > 0 || st0.glide_left > 0 {
+                    st0.warp_left = st0.warp_left.saturating_sub(1);
+                    st0.hearth_left = st0.hearth_left.saturating_sub(1);
+                    st0.glide_left = st0.glide_left.saturating_sub(1);
+                    state_set(host, p, st0.clone());
+                }
+                boon_cache_put(p.entity().id(), p.uuid(), &st0);
+            }
+
+            // 图鉴采集：背包里首次出现的物品 + 当前所在群系
+            let mut comp_items: Vec<String> = Vec::new();
+            if inv_get_existing(host, p).is_none() {
+                comp_items.extend(have.iter().map(|(k, _)| k.clone()));
+            } else {
+                comp_items.extend(gained.iter().map(|(k, _)| k.clone()));
+            }
+            let comp_biomes: Vec<String> = biome.iter().cloned().collect();
+            record_compendium(host, p, &[], &comp_items, &comp_biomes);
+
             let mut trigs: Vec<Trig<'_>> = Vec::new();
             for (item, n) in &have {
                 trigs.push(Trig::Have { item: item.as_str(), count: *n });
@@ -888,6 +1276,51 @@ impl Hooks for Starguide {
         let HostSide::Server(host) = host else { return };
         let Some(p) = host.players().acting_player() else { return };
         let block = block_id_of(host, event.state);
+        if let Some(mut st) = state_get(host, p) {
+            if compendium::record(&mut st, &block) {
+                let news = compendium::collect_milestones(&mut st);
+                state_set(host, p, st.clone());
+                Self::celebrate(host, p, &engine::Progress::new(), &[], &BountyNews::default(), &news);
+            }
+            // 深脉：挖到矿石时闪一下星芒粒子（星辉文案承诺的「矿石星芒提示」）
+            if st.has_boon(boons::DEEPS) && boons::is_ore_block(&block) {
+                let [bx, by, bz] = event.pos;
+                let (px, py, pz) = (bx as f64 + 0.5, by as f64 + 0.5, bz as f64 + 0.5);
+                Self::run_as(
+                    host,
+                    p,
+                    &format!("/particle minecraft:end_rod {px} {py} {pz} 0.25 0.25 0.25 0.02 14 normal"),
+                );
+                if boons::is_precious_ore(&block) {
+                    Self::run_as(
+                        host,
+                        p,
+                        &format!("/particle minecraft:totem_of_undying {px} {py} {pz} 0.2 0.2 0.2 0.03 10 normal"),
+                    );
+                    // 稀有矿额外给 1 点星屑（每游戏日最多 10 次，防刷）
+                    let day_no = (Starguide::now() / hints::DAY) as i32;
+                    let mut award = false;
+                    if let Ok(mut g) = ORE_DUST_DAY.lock() {
+                        let m = g.get_or_insert_with(HashMap::new);
+                        let entry = m.entry(p.uuid()).or_insert((day_no, 0));
+                        if entry.0 != day_no {
+                            *entry = (day_no, 0);
+                        }
+                        if entry.1 < 10 {
+                            entry.1 += 1;
+                            award = true;
+                        }
+                    }
+                    if award {
+                        if let Some(mut s2) = state_get(host, p) {
+                            s2.dust = s2.dust.saturating_add(1);
+                            state_set(host, p, s2);
+                            let _ = p.action_bar(host, Text::translate("starguide.msg.dust_gain", vec![Text::literal("1")]));
+                        }
+                    }
+                }
+            }
+        }
         Self::fire(host, p, Trig::Pick { block: &block, n: 1 });
     }
 
@@ -913,10 +1346,26 @@ impl Hooks for Starguide {
         Self::fire(host, p, Trig::Smelt { item: &item, n });
     }
 
-    /// `living_death` 取代旧 `mob_killed`（事件里没有玩家字段，取当前 acting player）。
+    /// `living_death`：按伤害来源归属击杀者（找不到玩家击杀者时回落到 acting player，兼容刷怪笼/摔落判定）。
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
-        if let Some(p) = host.players().acting_player() {
+        if event.cancelled || event.kind == "minecraft:player" {
+            return Flow::Continue;
+        }
+        let killer = (event.source.causing > 0)
+            .then(|| player_by_entity(host, event.source.causing as u32))
+            .flatten()
+            .or_else(|| host.players().acting_player());
+        if let Some(p) = killer {
             Self::fire(host, p, Trig::Kill { entity: event.kind, n: 1 });
+            let mob = event.kind.to_string();
+            if let Some(mut st) = state_get(host, p) {
+                if compendium::record(&mut st, &mob) {
+                    let news = compendium::collect_milestones(&mut st);
+                    state_set(host, p, st.clone());
+                    boon_cache_put(p.entity().id(), p.uuid(), &st);
+                    Self::celebrate(host, p, &engine::Progress::new(), &[], &BountyNews::default(), &news);
+                }
+            }
         }
         Flow::Continue
     }
@@ -955,6 +1404,27 @@ impl Hooks for Starguide {
     ) {
         let Some(p) = host.player(event.player) else { return };
         Self::fire(host, p, Trig::Dimension { to: event.to });
+        if let Some(st) = state_get(host, p) {
+            if st.has_boon(boons::EMBER) {
+                let now = Starguide::now();
+                let mut ok = true;
+                if let Ok(mut g) = EMBER_CD.lock() {
+                    let m = g.get_or_insert_with(HashMap::new);
+                    if let Some(&last) = m.get(&p.uuid()) {
+                        if now.saturating_sub(last) < boons::EMBER_COOLDOWN_SECS * 20 {
+                            ok = false;
+                        }
+                    }
+                    if ok {
+                        m.insert(p.uuid(), now);
+                    }
+                }
+                if ok {
+                    Self::run_as(host, p, &format!("/effect give @s minecraft:fire_resistance {} 0 true", boons::EMBER_FIRE_SECS));
+                    let _ = p.action_bar(host, Text::translate("starguide.msg.ember_proc", vec![]));
+                }
+            }
+        }
     }
 
     fn player_advancement_done(
@@ -997,193 +1467,168 @@ impl Hooks for Starguide {
         event: &mut LivingEntityUseItemFinishEvent<'_>,
     ) {
         let HostSide::Server(host) = host else { return };
-        let Some(p) = host.players().acting_player() else { return };
+        let Some(eid) = event.entity else { return };
+        if eid <= 0 {
+            return;
+        }
+        let Some(p) = player_by_entity(host, eid as u32) else { return };
         let (item, _n) = stack_id_count(host, event.stack);
         if item.is_empty() {
             return;
         }
         Self::fire(host, p, Trig::Eat { item: &item, n: 1 });
+        if tag_match(host, "starguide:food", &item) {
+            if let Some(mut st) = state_get(host, p) {
+                if st.has_boon(boons::HEARTH) {
+                    st.hearth_left = boons::HEARTH_DURATION_SECS;
+                    set_hearth_cache(p.uuid(), st.hearth_left, None);
+                    state_set(host, p, st);
+                    let _ = p.action_bar(
+                        host,
+                        Text::translate("starguide.msg.hearth_proc", vec![Text::literal(boons::HEARTH_DURATION_SECS.to_string())]),
+                    );
+                }
+            }
+        }
+    }
+
+    // ------------------------------ 星辉效果钩子 ------------------------------
+
+    /// 晨露：每天第一次自然睡醒时获得再生与饱和，并记录床的位置供「星引归途」使用。
+    fn player_bed_leave(&self, host: &mut dyn ServerHost, event: &mut PlayerBedLeaveEvent<'_>) {
+        let Some(p) = host.player(event.player) else { return };
+        // 死亡/床失效强制唤醒也记录床坐标（这样归途依然找得到床），但只有非强制唤醒给晨露
+        if let Some(mut st) = state_get(host, p) {
+            let dim = p.dimension(host).map(|d| d.as_str().to_string()).unwrap_or_else(|| "minecraft:overworld".to_string());
+            st.last_bed = Some(boons::Mark { dim, x: event.pos[0], y: event.pos[1], z: event.pos[2], yaw: 0.0 });
+            let day_now = server_day_now();
+            let dawn = st.has_boon(boons::DAWN) && !event.wake_immediately && st.dawn_day != day_now;
+            if dawn {
+                st.dawn_day = day_now;
+            }
+            state_set(host, p, st);
+            if dawn {
+                Self::run_as(host, p, "/effect give @s minecraft:regeneration 10 0 true");
+                Self::run_as(host, p, "/effect give @s minecraft:saturation 2 0 true");
+                Self::run_as(host, p, "/particle minecraft:happy_villager ~ ~1.2 ~ 0.4 0.4 0.4 0.02 12 normal");
+                if setting_bool_or(&SET_SFX, host, true) {
+                    Self::run_as(host, p, "/playsound minecraft:block.amethyst_block.resonate player @s ~ ~ ~ 0.5 1.5");
+                }
+                let _ = p.action_bar(host, Text::translate("starguide.msg.dawn_proc", vec![]));
+            }
+        }
+    }
+
+    /// 余温：加速在 `living_speed` 里按剩余秒数生效（双端同源，预测不漂移）。
+    fn living_speed(&self, _ctx: &dyn LoopContext, event: &mut LivingSpeedEvent<'_>) {
+        if event.kind != "minecraft:player" {
+            return;
+        }
+        if let Some((_u, bits, hearth, _g)) = boon_cache_get(event.entity) {
+            if state::u32_get(bits, boons::HEARTH) && hearth > 0 {
+                event.speed *= boons::HEARTH_SPEED_MULT;
+            }
+        }
+    }
+
+    /// 星翼：滑翔冲刺期间空中飞行速度提升。
+    fn living_flying_speed(&self, _ctx: &dyn LoopContext, event: &mut LivingFlyingSpeedEvent<'_>) {
+        if event.kind != "minecraft:player" {
+            return;
+        }
+        if let Some((_u, bits, _h, glide)) = boon_cache_get(event.entity) {
+            if state::u32_get(bits, boons::GATE) && glide > 0 {
+                event.speed *= boons::GATE_GLIDE_MULT;
+            }
+        }
+    }
+
+    /// 星翼：摔落减伤 30%。
+    fn living_fall(&self, _ctx: &dyn LoopContext, event: &mut LivingFallEvent<'_>) -> Flow {
+        if event.kind == "minecraft:player" && !event.cancelled {
+            if let Some((_u, bits, _h, _g)) = boon_cache_get(event.entity) {
+                if state::u32_get(bits, boons::GATE) {
+                    // multiplier 与 distance 只改一个，避免双重减免（distance 只乘 multiplier）
+                    event.multiplier *= boons::GATE_FALL_MULT;
+                }
+            }
+        }
+        Flow::Continue
+    }
+
+    /// 星翼：展开鞘翅滑翔时给一个短暂推进。
+    fn entity_toggle_glide(&self, host: &mut dyn ServerHost, event: &mut EntityToggleGlideEvent<'_>) {
+        if !event.gliding {
+            return;
+        }
+        let Some(p) = host.player(event.player) else { return };
+        if let Some(mut st) = state_get(host, p) {
+            if st.has_boon(boons::GATE) {
+                st.glide_left = 6;
+                set_glide_cache(p.uuid(), 6);
+                state_set(host, p, st);
+            }
+        }
+    }
+
+    /// 星翼：使用烟花火箭推进后短暂加速。
+    fn player_elytra_boost(&self, host: &mut dyn ServerHost, event: &mut PlayerElytraBoostEvent<'_>) {
+        let Some(p) = host.player(event.player) else { return };
+        if let Some(mut st) = state_get(host, p) {
+            if st.has_boon(boons::GATE) {
+                st.glide_left = 8;
+                set_glide_cache(p.uuid(), 8);
+                state_set(host, p, st);
+            }
+        }
+    }
+
+    /// 深脉：挖掘石/矿类方块速度 +25%（取该位置方块的 `requires_correct_tool` 判断石矿类）。
+    fn player_break_speed(&self, host: HostSide<'_>, event: &mut PlayerBreakSpeedEvent) -> Flow {
+        if event.cancelled || event.new_speed <= 0.0 {
+            return Flow::Continue;
+        }
+        if let Some((_u, bits, _h, _g)) = boon_cache_get(event.player) {
+            if state::u32_get(bits, boons::DEEPS) {
+                let h: &dyn Host = match host {
+                    HostSide::Server(h) => &*h,
+                    HostSide::Client(h) => &*h,
+                };
+                let needs_pick = h
+                    .entity(event.player)
+                    .and_then(|e| e.level(h))
+                    .and_then(|lv| lv.block_state(h, event.pos))
+                    .and_then(|bs| h.block_states().requires_correct_tool(bs))
+                    .unwrap_or(true);
+                if needs_pick {
+                    event.new_speed *= boons::DEEPS_BREAK_MULT;
+                }
+            }
+        }
+        Flow::Continue
+    }
+
+    /// 记录玩家最近一次被打中的时间（星引归途「非战斗状态」判定）。
+    fn living_damage_post(&self, _level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+        if event.entity < 0 {
+            return;
+        }
+        if let Some((uuid, _, _, _)) = boon_cache_get(event.entity as u32) {
+            if let Ok(mut g) = HURT_AT.lock() {
+                g.get_or_insert_with(HashMap::new).insert(uuid, Starguide::now());
+            }
+        }
     }
 }
 
 // ============================================================================
-// 星图屏：画 (客户端)
+// 星图屏：画 (客户端) —— 视觉实现集中在 `screen.rs`
 // ============================================================================
 
 impl Starguide {
     fn draw_chart(host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [f32; 2]) {
-        let [w, h] = draw.size();
-        let Ok(mut guard) = ui().lock() else { return };
-        let u = &mut *guard;
-        let chapter = u.chapter.min(pack_gen::CHAPTERS.len().saturating_sub(1));
-        u.chapter = chapter;
-        let nodes: &[[f32; 2]] = pack_gen::CHAPTERS.get(chapter).map(|c| c.nodes).unwrap_or(&[]);
-        let layout = ui::star_chart([w, h], pack_gen::CHAPTERS.len(), nodes);
-        let mut hits: Vec<(ui::Rect, Act)> = Vec::new();
-
-        // ① 底 + 三块面板
-        draw.fill([0.0, 0.0, w, h], 0xE6_0B10_1E);
-        draw.fill(
-            [layout.top_bar.x, layout.top_bar.y, layout.top_bar.w, layout.top_bar.h],
-            0x33_FFFFFF,
-        );
-        draw.fill(
-            [layout.canvas.x, layout.canvas.y, layout.canvas.w, layout.canvas.h],
-            0x14_FFFFFF,
-        );
-        draw.fill(
-            [layout.detail.x, layout.detail.y, layout.detail.w, layout.detail.h],
-            0x28_FFFFFF,
-        );
-
-        // ② 星座：点线 + 节点亮点
-        let edges = pack_gen::CHAPTERS.get(chapter).map(|c| c.edges).unwrap_or(&[]);
-        for e in edges {
-            let (Some(a), Some(b)) = (
-                layout.node_pos.get(e[0] as usize),
-                layout.node_pos.get(e[1] as usize),
-            ) else {
-                continue;
-            };
-            for (dx, dy) in ui::edge_dots(*a, *b, 18) {
-                draw.fill([dx - 1.0, dy - 1.0, 2.0, 2.0], 0x66_9AD8_FF);
-            }
-        }
-        for (nx, ny) in &layout.node_pos {
-            draw.fill([*nx - 2.0, *ny - 2.0, 4.0, 4.0], 0xCC_CFE8_FF);
-        }
-
-        // ③ 章节简介（带裁剪）
-        if let Some(ch) = pack_gen::CHAPTERS.get(chapter) {
-            let blurb = host
-                .text_string(&Text::translate(&format!("starguide.chapter.{}.blurb", ch.id), vec![]));
-            let rect = [layout.canvas.x, layout.canvas.y, layout.canvas.w, 14.0];
-            let _ = draw.with_scissor(rect, &mut |d| {
-                d.text(&blurb, [layout.canvas.x + 6.0, layout.canvas.y + 4.0], 0xFFB0_C4DC, false);
-            });
-        }
-
-        // ④ 章节 chips
-        for (i, ch) in pack_gen::CHAPTERS.iter().enumerate() {
-            let Some(r) = layout.chips.get(i).copied() else { continue };
-            let hover = r.contains(mouse[0], mouse[1]);
-            let bg = if i == chapter {
-                0x66_7F6BFF
-            } else if hover {
-                0x44_FFFFFF
-            } else {
-                0x22_FFFFFF
-            };
-            draw.fill([r.x, r.y, r.w, r.h], bg);
-            let label = host.text_string(&Text::translate(&format!("starguide.chapter.{}", ch.id), vec![]));
-            draw.text(&label, [r.x + 3.0, r.y + 3.0], 0xFFFF_FFFF, false);
-            hits.push((r, Act::Chip(i)));
-        }
-
-        // ⑤ 节点按钮（点一下选中）
-        for (i, (nx, ny)) in layout.node_pos.iter().enumerate() {
-            let r = ui::node_rect((*nx, *ny), [34.0, 20.0], layout.canvas);
-            let selected = i == u.selected;
-            let hover = r.contains(mouse[0], mouse[1]);
-            if selected {
-                draw.fill([r.x, r.y, r.w, r.h], 0x55_FFD4_66);
-            } else if hover {
-                draw.fill([r.x, r.y, r.w, r.h], 0x33_FFFFFF);
-            }
-            let label = (i + 1).to_string();
-            draw.text(&label, [r.x + 12.0, r.y + 6.0], 0xFFFF_FFFF, false);
-            hits.push((r, Act::Node(i)));
-        }
-
-        // ⑥ 详情：标题行 + 步骤行（只显示）
-        let quests = chart::chapter_quests(chapter);
-        let selected = u.selected.min(quests.len().saturating_sub(1));
-        u.selected = selected;
-        let mut lines: Vec<Text> = Vec::new();
-        if let Some(qi) = quests.get(selected).copied() {
-            let st = u
-                .state
-                .as_ref()
-                .map(|s| chart::row_state(s, qi))
-                .unwrap_or(chart::RowState::Locked);
-            lines.push(detail_title(qi, selected, st));
-            if let Some(s) = &u.state {
-                for row in chart::steps_of(s, qi) {
-                    lines.push(step_line(qi, &row));
-                }
-            }
-        }
-        let buttons_top = layout.buttons.first().map(|b| b.y).unwrap_or(layout.detail.bottom());
-        let rects = ui::detail_rows(layout.detail, buttons_top, lines.len(), 18.0);
-        for (r, text) in rects.into_iter().zip(lines) {
-            let s = host.text_string(&text);
-            draw.text(&s, [r.x + 2.0, r.y + 3.0], 0xFFE6_EEFF, false);
-        }
-
-        // ⑦ 三个动作按钮：追踪 / 提示 / 关闭
-        for (i, b) in layout.buttons.iter().enumerate() {
-            let (key, act) = match i {
-                0 => ("starguide.ui.track", Act::Track),
-                1 => ("starguide.ui.hint", Act::Hint),
-                _ => ("starguide.ui.close", Act::Close),
-            };
-            let hover = b.contains(mouse[0], mouse[1]);
-            draw.fill([b.x, b.y, b.w, b.h], if hover { 0x55_7F6BFF } else { 0x33_FFFFFF });
-            let label = host.text_string(&Text::translate(key, vec![]));
-            draw.text(&label, [b.x + 4.0, b.y + 4.0], 0xFFFF_FFFF, false);
-            hits.push((*b, act));
-        }
-
-        u.hits = hits;
+        screen::draw(host, draw, mouse);
     }
-}
-
-/// 客户端读一份服务器同步过来的进度副本。
-fn client_state(host: &mut dyn ClientHost) -> Option<PlayerState> {
-    let p = host.local_player()?;
-    STATE_KEY.get()?.get(host, holder_of(p), |v| v.clone()).ok()
-}
-
-/// 详情标题：`◆ ② 石制工具`。
-fn detail_title(qi: u16, node: usize, state: chart::RowState) -> Text {
-    let q = &pack_gen::QUESTS[qi as usize];
-    let mark = match state {
-        chart::RowState::Done => "starguide.ui.row.done",
-        chart::RowState::Active => "starguide.ui.row.active",
-        chart::RowState::Locked => "starguide.ui.row.locked",
-    };
-    let inner = Text::translate(
-        "starguide.ui.node_title",
-        vec![
-            Text::literal((node + 1).to_string()),
-            Text::translate(&format!("starguide.quest.{}.title", q.id), vec![]),
-        ],
-    );
-    Text::translate(mark, vec![inner])
-}
-
-/// 详情里的一行步骤：`▸ 砍 8 根原木 (3/8)`。
-fn step_line(qi: u16, s: &chart::StepRow) -> Text {
-    let q = &pack_gen::QUESTS[qi as usize];
-    let Some(def) = q.steps.get(s.idx as usize) else {
-        return Text::literal("");
-    };
-    let name = Text::translate(&format!("starguide.step.{}.{}", q.id, def.id), vec![]);
-    let key = if s.done {
-        "starguide.ui.step_done"
-    } else if s.optional {
-        "starguide.ui.step_optional"
-    } else {
-        "starguide.ui.step_todo"
-    };
-    Text::translate(
-        key,
-        vec![
-            name,
-            Text::literal(s.cur.to_string()),
-            Text::literal(s.need.to_string()),
-        ],
-    )
 }
 
 // ============================================================================
@@ -1344,7 +1789,12 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
         }
         "hint" => {
             let mut said = false;
-            let mut quests: Vec<u16> = st.active.iter().map(|a| a.quest).collect();
+            let only_q = arg_word(inv, "quest").as_deref().and_then(engine::quest_index);
+            let mut quests: Vec<u16> = match only_q {
+                Some(qi) if engine::is_active(&st, qi) => vec![qi],
+                Some(_) => Vec::new(),
+                None => st.active.iter().map(|a| a.quest).collect(),
+            };
             quests.sort_unstable();
             quests.dedup();
             for qi in quests {
@@ -1359,7 +1809,12 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
                 said = true;
             }
             if !said {
-                let _ = player.tell(host, Text::translate("starguide.msg.hint_none", vec![]));
+                let msg = if only_q.is_some() {
+                    Text::translate("starguide.msg.hint_locked", vec![])
+                } else {
+                    Text::translate("starguide.msg.hint_none", vec![])
+                };
+                let _ = player.tell(host, msg);
             }
         }
         "track" => {
@@ -1381,7 +1836,7 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
                         state_set(host, player, st);
                         let _ = player.tell(
                             host,
-                            Text::translate("starguide.ui.tracking", vec![title]),
+                            Text::translate("starguide.msg.track_ok", vec![title]),
                         );
                     }
                 }
@@ -1436,6 +1891,26 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
                     );
                 }
             }
+            Some("pick") => {
+                let bi = arg_int(inv, "slot").unwrap_or(0);
+                if bi < 0 || (bi as usize) >= pack_gen::BOUNTIES.len() {
+                    let _ = player.tell(host, Text::translate("starguide.msg.not_found", vec![Text::literal(bi.to_string())]));
+                } else {
+                    let bi = bi as u16;
+                    let b = &pack_gen::BOUNTIES[bi as usize];
+                    let title = Text::translate(&format!("starguide.bounty.{}.title", b.id), vec![]);
+                    if st.bounties.iter().any(|s| !s.is_empty() && s.index == bi) {
+                        let _ = player.tell(host, Text::translate("starguide.msg.already_taken", vec![title]));
+                    } else if !bounty::unlocked(&st, b) {
+                        let _ = player.tell(host, Text::translate("starguide.msg.locked", vec![]));
+                    } else if st.bounties.iter().filter(|s| !s.is_empty()).count() >= bounty::SLOTS {
+                        let _ = player.tell(host, Text::translate("starguide.msg.bounty_full", vec![]));
+                    } else if bounty::take(&mut st.bounties, bi, Starguide::now() as u64).is_some() {
+                        state_set(host, player, st);
+                        let _ = player.tell(host, Text::translate("starguide.msg.bounty_taken", vec![title]));
+                    }
+                }
+            }
             _ => {
                 let mut any = false;
                 for (i, s) in st.bounties.iter().enumerate() {
@@ -1464,8 +1939,13 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
             }
         },
         "skip" => {
-            let mut pick: Option<u16> = None;
-            if st.track >= 0 {
+            let mut pick: Option<u16> = arg_word(inv, "quest").as_deref().and_then(engine::quest_index);
+            if let Some(qi) = pick {
+                if !is_skippable(&st, qi) {
+                    pick = None;
+                }
+            }
+            if pick.is_none() && st.track >= 0 {
                 let t = st.track as u16;
                 if is_skippable(&st, t) {
                     pick = Some(t);
@@ -1493,7 +1973,145 @@ fn run_cmd(host: &mut dyn ServerHost, inv: &CommandInvocation) -> Result<i32, Bo
                 }
             }
         }
+        "shop" => {
+            let want = arg_word(inv, "item").unwrap_or_default();
+            match shop::index_of(&want) {
+                None => {
+                    let _ = player.tell(host, Text::translate("starguide.msg.not_found", vec![Text::literal(want)]));
+                }
+                Some(idx) => {
+                    let mut cmds: Vec<String> = Vec::new();
+                    let cost = shop::CATALOG[idx].cost;
+                    if shop::buy(&mut st, idx, &mut cmds) {
+                        state_set(host, player, st);
+                        for c in &cmds {
+                            Starguide::run_as(host, player, c);
+                        }
+                        if setting_bool_or(&SET_SFX, host, true) {
+                            Starguide::run_as(host, player, "/playsound minecraft:block.amethyst_block.resonate player @s ~ ~ ~ 0.8 1.2");
+                        }
+                        let name = Text::translate(&format!("starguide.shop.{}.name", shop::CATALOG[idx].id), vec![]);
+                        let _ = player.tell(host, Text::translate("starguide.msg.shop_bought", vec![name, Text::literal(cost.to_string())]));
+                    } else {
+                        let _ = player.tell(host, Text::translate("starguide.msg.no_dust", vec![]));
+                    }
+                }
+            }
+        }
+        "mark" => {
+            if !st.has_boon(boons::WILDS) {
+                let b = Text::translate("starguide.boon.wilds", vec![]);
+                let _ = player.tell(host, Text::translate("starguide.msg.need_boon", vec![b]));
+            } else {
+                let slot = arg_int(inv, "slot").unwrap_or(1).clamp(1, 2) as usize - 1;
+                if let Some(pos) = position_of(host, player) {
+                    let dim = player.dimension(host).map(|d| d.as_str().to_string()).unwrap_or_else(|| "minecraft:overworld".to_string());
+                    let rot = player.entity().rotation(host).unwrap_or([0.0, 0.0]);
+                    st.marks[slot] = Some(boons::Mark {
+                        dim,
+                        x: pos[0].floor() as i32,
+                        y: pos[1].floor() as i32,
+                        z: pos[2].floor() as i32,
+                        yaw: rot[0],
+                    });
+                    state_set(host, player, st);
+                    let _ = player.tell(
+                        host,
+                        Text::translate(
+                            "starguide.msg.mark_saved",
+                            vec![Text::literal((slot + 1).to_string()), Text::literal(format!("{}, {}, {}", pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32))],
+                        ),
+                    );
+                }
+            }
+        }
+        "warp" => {
+            if !st.has_boon(boons::WILDS) {
+                let b = Text::translate("starguide.boon.wilds", vec![]);
+                let _ = player.tell(host, Text::translate("starguide.msg.need_boon", vec![b]));
+            } else if st.warp_left > 0 {
+                let _ = player.tell(host, Text::translate("starguide.msg.warp_cd", vec![Text::literal(st.warp_left.to_string())]));
+            } else {
+                let slot = arg_int(inv, "slot").unwrap_or(1).clamp(1, 2) as usize - 1;
+                match st.marks[slot].clone() {
+                    None => {
+                        let _ = player.tell(host, Text::translate("starguide.msg.mark_empty", vec![Text::literal((slot + 1).to_string())]));
+                    }
+                    Some(mk) => {
+                        let e = player.entity();
+                        let ok = e.teleport_to_level(host, &mk.dim, [mk.x as f64 + 0.5, mk.y as f64, mk.z as f64 + 0.5], Some([mk.yaw, 0.0]));
+                        if ok {
+                            st.warp_left = boons::WARP_COOLDOWN_SECS;
+                            state_set(host, player, st);
+                            Starguide::run_as(host, player, "/particle minecraft:portal ~ ~1 ~ 0.3 0.5 0.3 0.2 40 normal");
+                            Starguide::run_as(host, player, "/playsound minecraft:entity.enderman.teleport player @s ~ ~ ~ 0.6 1.2");
+                            let _ = player.tell(host, Text::translate("starguide.msg.warp_done", vec![Text::literal((slot + 1).to_string())]));
+                        } else {
+                            let _ = player.tell(host, Text::translate("starguide.msg.warp_fail", vec![]));
+                        }
+                    }
+                }
+            }
+        }
+        "recall" => {
+            if !st.has_boon(boons::STARFALL) {
+                let b = Text::translate("starguide.boon.starfall", vec![]);
+                let _ = player.tell(host, Text::translate("starguide.msg.need_boon", vec![b]));
+            } else {
+                let day_now = (Starguide::now() / hints::DAY) as i32;
+                if st.recall_day == day_now {
+                    let _ = player.tell(host, Text::translate("starguide.msg.recall_used", vec![]));
+                } else if !recall_target_usable(host, player, &st) {
+                    // 区分「战斗中」与「床没了」：下面 recall_target_usable 分别判断，这里给统一清晰提示
+                    let msg = if in_combat(host, player.uuid()) { "starguide.msg.in_combat" } else { "starguide.msg.no_bed" };
+                    let _ = player.tell(host, Text::translate(msg, vec![]));
+                } else if let Some(bed) = st.last_bed.clone() {
+                    let e = player.entity();
+                    // 站在床旁边安全落点（床上方一格 + 侧面偏移，避免卡进床里窒息）
+                    let ok = e.teleport_to_level(
+                        host,
+                        &bed.dim,
+                        [bed.x as f64 + 0.5, bed.y as f64 + 1.05, bed.z as f64 + 1.5],
+                        Some([bed.yaw, 0.0]),
+                    );
+                    if ok {
+                        st.recall_day = day_now;
+                        state_set(host, player, st);
+                        Starguide::run_as(host, player, "/particle minecraft:portal ~ ~1 ~ 0.4 0.5 0.4 0.2 50 normal");
+                        Starguide::run_as(host, player, "/playsound minecraft:entity.enderman.teleport player @s ~ ~ ~ 0.7 0.8");
+                        let _ = player.tell(host, Text::translate("starguide.msg.recall_done", vec![]));
+                    } else {
+                        let _ = player.tell(host, Text::translate("starguide.msg.warp_fail", vec![]));
+                    }
+                }
+            }
+        }
         _ => {}
     }
     Ok(0)
+}
+
+/// 最近一次被打中是否在 `RECALL_COMBAT_WINDOW_SECS` 秒内。
+fn in_combat(host: &mut dyn ServerHost, uuid: u128) -> bool {
+    let now = Starguide::now();
+    HURT_AT
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&uuid).copied()))
+        .map(|t| now.saturating_sub(t) < boons::RECALL_COMBAT_WINDOW_SECS * 20)
+        .unwrap_or(false)
+        || {
+            let _ = host;
+            false
+        }
+}
+
+/// 归途目标是否可用：不在战斗中、知道床的位置（下界/末地不允许回主世界床，避免穿门卡死，要求在当前维度）。
+fn recall_target_usable(host: &mut dyn ServerHost, player: PlayerRef, st: &PlayerState) -> bool {
+    if in_combat(host, player.uuid()) {
+        return false;
+    }
+    let Some(bed) = &st.last_bed else { return false };
+    let cur_dim = player.dimension(host).map(|d| d.as_str().to_string()).unwrap_or_default();
+    cur_dim == bed.dim
 }
