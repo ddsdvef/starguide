@@ -2,8 +2,8 @@
 """星引 Starguide 任务包校验器
 
 用法:
-    python3 tools/validate_pack.py data/quests/core.json [assets/starguide/lang/zh_cn.json]
-    python3 tools/validate_pack.py data/quests/core.json --list-keys      # 打印全部需要的 lang key
+    python3 tools/validate_pack.py data/starguide/quests/core.json [assets/starguide/lang/zh_cn.json]
+    python3 tools/validate_pack.py data/starguide/quests/core.json --list-keys      # 打印全部需要的 lang key
 
 退出码 0 = 通过；1 = 有错误。
 """

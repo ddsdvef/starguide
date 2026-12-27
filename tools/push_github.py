@@ -85,6 +85,7 @@ def main():
     ap.add_argument("--token", default=os.environ.get("GITHUB_TOKEN"), help="或用环境变量 GITHUB_TOKEN")
     ap.add_argument("--private", action="store_true", help="建私有仓库（Actions 会扣免费额度）")
     ap.add_argument("--dry-run", action="store_true", help="只列出要传的文件")
+    ap.add_argument("--delete", default="", help="要删除的仓库路径，逗号分隔（例如 data/quests/core.json）")
     ap.add_argument("--root", default=".", help="要上传的目录，默认当前目录")
     args = ap.parse_args()
 
@@ -182,6 +183,9 @@ def main():
             print("  上传 %d/%d：%s" % (i, len(files), rel))
 
     # 4) 树 → 提交 → 分支
+    for gone in [p.strip() for p in args.delete.split(",") if p.strip()]:
+        entries.append({"path": gone, "mode": "100644", "type": "blob", "sha": None})
+        print("  删除：%s" % gone)
     tree_body = {"tree": entries}
     if base_tree:
         tree_body["base_tree"] = base_tree

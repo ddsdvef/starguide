@@ -2,15 +2,17 @@ name: build
 
 # 星引 Starguide · GitHub Actions 编译/校验流水线
 # ---------------------------------------------------------------------------
-# 这台机器（以及任何没装 Rust 的机器）都能用它把「纸面核对」变成真实编译：
-#   1. selfcheck  → 纯 Python 自检（任务包校验 + Rust 静态 lint），几秒
-#   2. check      → cargo horizon-mod check：拉取 pin 住的 SDK、对 host 与
-#                   wasm32 各跑一次 cargo check、扫出 uses 表
-#   3. test       → cargo test：src/*.rs 里的 #[test] 单元测试
-#   4. build      → cargo horizon-mod build：打出 target/horizon-mod/starguide.hmod
-#                   （并且用 SDK 的预编译 slices 把原生库真正编一遍）
+#   自检（python，几秒） → 编译校验 + 打包
+#     ├─ cargo horizon-mod check --uses   拉 pin 住的 SDK；host + wasm32 各一次 cargo check；uses 表
+#     ├─ cargo test                       src/*.rs 里的 72 个 #[test]
+#     └─ cargo horizon-mod build          target/horizon-mod/starguide.hmod（并用预编译 slices 真编原生库）
 #
-# 产物在 Actions 运行的 Artifacts → starguide-build（starguide.hmod + 日志）。
+# 产物：Actions 的 Artifacts → starguide-build（starguide.hmod + check.log / test.log / build.log）
+#
+# 缓存（第二次起快很多）：
+#   · ~/.cargo/bin/cargo-horizon-mod            ← 编译这个工具要 8 分钟，钉在 HORIZON_REV 上缓存
+#   · .horizon/sdk + /home/runner/.horizon      ← SDK 本体 + 预编译 slices（~/.horizon 是 HORIZON_HOME）
+#   · ~/.cargo/{registry,git} + target          ← 依赖与编译产物
 # ---------------------------------------------------------------------------
 
 on:
@@ -23,27 +25,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
   # 必须等于 horizon-mod.toml 里 [native] horizon 的值：
   # 上游 horizon-rust/horizon 的 26.3 SDK 快照（2026-12-19）。
   HORIZON_REV: c666da0ce8ba97d5542e9d321d40f9df10455e29
   # SDK 的 toolchain.rust；dev::build_native 会要求 rustc 恰好是这个版本。
   RUST_TOOLCHAIN: 1.99.1
+  # cargo-horizon-mod 的用户级缓存（预编译 slices / 签名发布列表）→ 可被 cache 复用
+  HORIZON_HOME: /home/runner/.horizon
 
 jobs:
   selfcheck:
     name: 自检（python，几秒）
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: 任务包 + 语言文件校验
-        run: python3 tools/validate_pack.py data/quests/core.json assets/starguide/lang/zh_cn.json
+        run: python3 tools/validate_pack.py data/starguide/quests/core.json assets/starguide/lang/zh_cn.json
 
       - name: Rust 静态 lint（括号/模块/CHECK(sdk) 计数）
         run: python3 tools/lint_rs.py src
@@ -52,7 +57,7 @@ jobs:
     name: 编译校验 + 打包
     needs: selfcheck
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -64,18 +69,16 @@ jobs:
           rustc -V
           cargo -V
 
-      - name: 缓存 cargo（crates / git / target）
+      # ---- 缓存 1：cargo-horizon-mod 可执行文件（首次要从上游编译 ~8 分钟，之后直接命中）----
+      - name: 缓存 cargo-horizon-mod
+        id: chm
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-${{ hashFiles('Cargo.toml', 'horizon-mod.toml', 'src/**/*.rs') }}
-          restore-keys: |
-            cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-
+          path: ~/.cargo/bin/cargo-horizon-mod
+          key: chm-${{ runner.os }}-${{ env.HORIZON_REV }}
 
-      - name: 安装 cargo-horizon-mod（钉在同一个 rev）
+      - name: 安装 cargo-horizon-mod（缓存命中则跳过）
+        if: steps.chm.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           cargo install --locked --force \
@@ -83,46 +86,109 @@ jobs:
             --rev "${HORIZON_REV}" \
             cargo-horizon-mod
 
+      - name: 看看 cargo-horizon-mod 在不在
+        run: |
+          set -euo pipefail
+          command -v cargo-horizon-mod || ls -la ~/.cargo/bin | head -20
+
+      # ---- 缓存 2：SDK 本体 + 预编译 slices（build_native 用）----
+      - name: 缓存 SDK 与预编译 slices
+        uses: actions/cache@v4
+        with:
+          path: |
+            .horizon/sdk
+            /home/runner/.horizon
+          key: horizon-${{ runner.os }}-${{ env.HORIZON_REV }}
+
+      # ---- 缓存 3：cargo 依赖 + target（key 只看清单文件，改源码也能用 restore-keys 复用）----
+      - name: 缓存 cargo 依赖与构建目录
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-${{ hashFiles('Cargo.toml', 'horizon-mod.toml', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ env.HORIZON_REV }}-
+
       - name: cargo horizon-mod check（拉 SDK + host/wasm32 cargo check + uses）
         id: check
         continue-on-error: true
         shell: bash
         run: |
-          set -euo pipefail
-          cargo horizon-mod check --uses 2>&1 | tee check.log
-          echo "exit=${PIPESTATUS[0]}"
+          set -o pipefail
+          rc=0
+          cargo horizon-mod check --uses 2>&1 | tee check.log || rc=$?
+          echo "---- check.log 末尾 ----"
+          tail -n 5 check.log || true
+          exit $rc
 
       - name: cargo test（单元测试）
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -d .horizon/sdk/api/crates/horizon-mod-api ]; then
-            echo "::error::.horizon/sdk 没拉下来（上一步失败在拉 SDK 之前），跳过单测"
-            exit 1
-          fi
-          cargo test 2>&1 | tee test.log
-
-      - name: cargo horizon-mod build（打 .hmod + 用预编译 slices 真编原生库）
-        id: build
+        id: test
         if: steps.check.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
-          set -euo pipefail
-          cargo horizon-mod build 2>&1 | tee build.log
+          set -o pipefail
+          rc=0
+          cargo test 2>&1 | tee test.log || rc=$?
+          tail -n 5 test.log || true
+          exit $rc
 
-      - name: 汇总结果
+      - name: cargo horizon-mod build（打 .hmod + 用预编译 slices 真编原生库）
+        id: build
+        if: steps.check.outcome == 'success' && steps.test.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          rc=0
+          cargo horizon-mod build 2>&1 | tee build.log || rc=$?
+          tail -n 5 build.log || true
+          exit $rc
+
+      - name: 汇总（失败时把日志尾巴打进公开的 Summary 和注解，不用 token 也能看）
+        id: summary
         if: always()
         shell: bash
         run: |
-          set -euo pipefail
-          echo "### 星引 Starguide 编译结果" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- check: \`${{ steps.check.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- build: \`${{ steps.build.outcome }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          ls -la target/horizon-mod 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+          set -uo pipefail
+          {
+            echo "### 星引 Starguide 编译结果"
+            echo ""
+            echo "| 步骤 | 结果 |"
+            echo "| --- | --- |"
+            echo "| cargo horizon-mod check | ${{ steps.check.outcome }} |"
+            echo "| cargo test | ${{ steps.test.outcome }} |"
+            echo "| cargo horizon-mod build | ${{ steps.build.outcome }} |"
+            echo ""
+            ls -la target/horizon-mod 2>/dev/null || true
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          fail=0
+          for pair in "check:check.log:${{ steps.check.outcome }}" \
+                      "test:test.log:${{ steps.test.outcome }}" \
+                      "build:build.log:${{ steps.build.outcome }}"; do
+            name="${pair%%:*}"
+            rest="${pair#*:}"
+            file="${rest%%:*}"
+            result="${rest##*:}"
+            if [ "$result" = "failure" ]; then
+              fail=1
+              [ -f "$file" ] || echo "（$file 不存在）" > "$file"
+              msg=$(grep -v '^[[:space:]]*$' "$file" | tail -n 10 | tr '\n' ' ' | cut -c1-900)
+              echo "::error title=$name 失败::$msg"
+              {
+                echo "#### ❌ $name 失败（$file 末尾 80 行）"
+                echo '```'
+                grep -v '^[[:space:]]*$' "$file" | tail -n 80
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          exit $fail
 
       - name: 上传 .hmod 与日志
         if: always()

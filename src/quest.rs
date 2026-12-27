@@ -1,6 +1,6 @@
 //! 星引 Starguide —— 任务数据模型（纯逻辑，不依赖 mod_api，可单独 `cargo test`）。
 //!
-//! 静态数据在 `pack_gen.rs`（由 tools/gen_pack_rs.py 从 data/quests/core.json 生成）。
+//! 静态数据在 `pack_gen.rs`（由 tools/gen_pack_rs.py 从 data/starguide/quests/core.json 生成）。
 
 /// 任务层级。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

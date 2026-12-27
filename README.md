@@ -7,7 +7,7 @@ Starling（Horizon 的 Android 移植：Rust 重写的 Minecraft: Java Edition 2
 
 | 路径 | 状态 |
 | --- | --- |
-| `data/quests/core.json` | ✅ 完整任务包：**7 章 / 35 任务 / 57 步 / 8 委托**，全中文文案 |
+| `data/starguide/quests/core.json` | ✅ 完整任务包：**7 章 / 35 任务 / 57 步 / 8 委托**，全中文文案 |
 | `assets/starguide/lang/zh_cn.json` | ✅ 全部文本（420 个 key：章节/任务/步骤/三级提示/委托/星辉/UI/设置/反馈/物品名） |
 | `data/starguide/horizon/item/*.json` | ✅ 4 个物品声明（星图仪 / 星屑 / 提示卷轴 / 跃迁卷轴） |
 | `assets/starguide/items|models/item|textures/item/*` | ✅ 物品模型定义 + 4 张 16×16 占位贴图（`tools/gen_textures.py` 生成） |
@@ -163,14 +163,14 @@ Starling（Horizon 的 Android 移植：Rust 重写的 Minecraft: Java Edition 2
 
 ```sh
 # 1) 校验任务包（含 lang key 完备性）
-python3 tools/validate_pack.py data/quests/core.json assets/starguide/lang/zh_cn.json
+python3 tools/validate_pack.py data/starguide/quests/core.json assets/starguide/lang/zh_cn.json
 # → quests=35 steps=57 chapters=7 bounties=8 lang_keys=338 errors=0 warnings=0
 
 # 2) 打印任务包需要的全部 lang key
-python3 tools/validate_pack.py data/quests/core.json --list-keys
+python3 tools/validate_pack.py data/starguide/quests/core.json --list-keys
 
 # 3) 改完 core.json 后重新生成 Rust 静态表
-python3 tools/gen_pack_rs.py data/quests/core.json src/pack_gen.rs
+python3 tools/gen_pack_rs.py data/starguide/quests/core.json src/pack_gen.rs
 
 # 4) 改完标签后重新生成标签表
 python3 tools/gen_tag_rs.py data/starguide/tags src/tag_gen.rs
@@ -266,11 +266,11 @@ cargo horizon-mod build --wasm
 
 | 你想改… | 看这里 |
 | --- | --- |
-| 任务内容、数值、文案 | `data/quests/core.json` + `assets/starguide/lang/zh_cn.json`，改完跑生成器 |
+| 任务内容、数值、文案 | `data/starguide/quests/core.json` + `assets/starguide/lang/zh_cn.json`，改完跑生成器 |
 | 某类目标的判定方式 | `src/engine.rs` 的 `advance()`（一个 `match` 管所有目标） |
 | 「什么算完成、下一章怎么开」 | `src/engine.rs` 的 `apply_trigger()/settle()` |
-| 委托怎么抽/计时/给多少 | `src/bounty.rs` + `data/quests/core.json` 的 `bounties` |
-| 完成任务给什么 | `data/quests/core.json` 的 `rewards` → `src/reward.rs`（进状态 or 变命令） |
+| 委托怎么抽/计时/给多少 | `src/bounty.rs` + `data/starguide/quests/core.json` 的 `bounties` |
+| 完成任务给什么 | `data/starguide/quests/core.json` 的 `rewards` → `src/reward.rs`（进状态 or 变命令） |
 | 「持有 / 获得」怎么算 | `src/inv.rs` + `src/lib.rs` 的 `poll_inventory()` |
 | 提示什么时候升级 | `src/hints.rs` + `src/lib.rs` 的 `tick_hint()` |
 | 进度怎么存 | `src/state.rs`（结构）+ `src/persist.rs`（落盘形状）+ `src/lib.rs` 的 `STATE`（附件编解码） |
