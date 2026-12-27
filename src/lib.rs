@@ -622,6 +622,29 @@ fn use_and_consume(host: &mut dyn ServerHost, cmd: &str, item: &str) {
 #[mod_api::sunrise_mod]
 impl Hooks for Starguide {
     // ------------------------------ 注册 ------------------------------
+    /// 声明模组自己的物品（Sunrise 原生模组在代码里声明，模型/贴图放 assets/）。
+    /// `item_key` 只是引用已存在的物品，必须先在这里（或 data/<id>/sunrise/item/）声明。
+    fn items(&self, _cx: &RegistrationContext, event: &mut ItemsEvent<'_>) {
+        let mut chart = Item::new("starguide:chart", "minecraft:paper");
+        chart.max_stack_size = Some(1);
+        chart.rarity = Some(Rarity::Rare);
+        let _ = event.register(chart);
+
+        let mut hint_scroll = Item::new("starguide:hint_scroll", "minecraft:paper");
+        hint_scroll.max_stack_size = Some(16);
+        hint_scroll.rarity = Some(Rarity::Common);
+        let _ = event.register(hint_scroll);
+
+        let mut skip_scroll = Item::new("starguide:skip_scroll", "minecraft:paper");
+        skip_scroll.max_stack_size = Some(16);
+        skip_scroll.rarity = Some(Rarity::Rare);
+        let _ = event.register(skip_scroll);
+
+        let mut star_dust = Item::new("starguide:star_dust", "minecraft:glowstone_dust");
+        star_dust.rarity = Some(Rarity::Uncommon);
+        let _ = event.register(star_dust);
+    }
+
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         let _ = r.register_custom_stat("quests_done");
         for (spec, slot) in setting_specs() {
