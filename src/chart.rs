@@ -194,7 +194,7 @@ mod tests {
         engine::settle(&mut st, 0);
         let q1 = quest_index("dawn_first_tree").unwrap();
         // 砍 3 根原木（目标 8）
-        let mut step = st.step_mut(q1, 0, 1);
+        let step = st.step_mut(q1, 0, 1);
         step.count = 3;
         let view = chapter_view(&st, 0);
         let row = view.iter().find(|r| r.qi == q1).expect("row");

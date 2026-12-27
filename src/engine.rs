@@ -377,7 +377,7 @@ mod tests {
         let p = apply_trigger(&mut st, &Trig::Pick { block: "minecraft:oak_log", n: 8 }, &tag_in, 10);
         assert_eq!(p.steps_done, vec![(qi("dawn_first_tree"), 0)]);
         assert!(p.quests_done.is_empty());
-        assert!(current_required(QUESTS[qi("dawn_first_tree") as usize], &st, qi("dawn_first_tree")) == Some(1));
+        assert!(current_required(&QUESTS[qi("dawn_first_tree") as usize], &st, qi("dawn_first_tree")) == Some(1));
 
         // 再做工作台：任务完成 → settle 激活同章主线与两条支线
         let p = apply_trigger(&mut st, &Trig::Craft { item: "minecraft:crafting_table", n: 1 }, &tag_in, 20);
