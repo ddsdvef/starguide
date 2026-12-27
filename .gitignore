@@ -1,0 +1,9 @@
+# cargo horizon-mod 拉下来的 SDK（`.horizon/sdk/`），不进仓库
+/.horizon
+
+# 编译产物
+/target
+
+# python 缓存
+__pycache__/
+*.pyc
