@@ -1,0 +1,7 @@
+# 与 horizon-mod.toml 的 [native] 构建对齐：SDK sdk.json 的 toolchain.rust = 1.99.1。
+# 写在这里，rustup 会在 `cargo` / `cargo horizon-mod ...` 时自动切到它；
+# targets 里的 wasm32 是 `cargo horizon-mod check` 第二步要用的。
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+targets = ["wasm32-unknown-unknown"]

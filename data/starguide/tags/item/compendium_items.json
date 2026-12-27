@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:stick",
+    "minecraft:crafting_table",
+    "minecraft:wooden_pickaxe",
+    "minecraft:stone_pickaxe",
+    "minecraft:iron_ingot",
+    "minecraft:diamond",
+    "minecraft:ender_pearl",
+    "minecraft:blaze_rod",
+    "minecraft:netherite_ingot",
+    "minecraft:elytra",
+    "minecraft:nether_star"
+  ]
+}

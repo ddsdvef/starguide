@@ -1,0 +1,18 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:stone",
+    "minecraft:dirt",
+    "minecraft:oak_log",
+    "minecraft:iron_ore",
+    "minecraft:diamond_ore",
+    "minecraft:deepslate",
+    "minecraft:obsidian",
+    "minecraft:crafting_table",
+    "minecraft:furnace",
+    "minecraft:enchanting_table",
+    "minecraft:beacon",
+    "minecraft:sculk",
+    "minecraft:trial_spawner"
+  ]
+}

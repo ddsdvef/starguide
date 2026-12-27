@@ -1,0 +1,28 @@
+# 星引 Starguide · horizon-mod.toml
+# 字段规则：docs/modding/src/reference/manifest.md（未知字段会被拒绝）
+id = "starguide"
+name = "星引 Starguide"
+version = "0.1.0"
+description = "任务引导与进度推进：七宿星图主线、星辉词条、星屑委托、星图志图鉴。服务端权威 + 触屏优先的 HUD 与星图界面。"
+authors = ["Starguide"]
+license = "MIT"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+# 三个 pin 取自上游 horizon-rust/horizon 的 26.3 SDK 快照
+# （release sdk-c666da0ce8ba97d5542e9d321d40f9df10455e29 的
+#   build.commit / mixins.rev / build.game，2026-12-19）。
+# 换构建时用 `cargo horizon-mod update` 移动它们，别手改。
+# 注意：必须是上游 horizon-rust/horizon 的提交；fork（如 arismoko/horizon）的
+# 提交在 cargo-horizon-mod 拉 SDK 时会 404。
+game = "26.3"
+horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
+
+# v0 不写 [[inject]] / [[native.mixin]] / [[native.loop]] / [[native.bridge]] / internals：
+# 纯 mod_api 路由 + 完整 uses.json ⇒ 换构建时 launcher 可用 surface.json 判断能否 fit 自动重编。
+
+[properties]
+quest_api = 1

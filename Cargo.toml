@@ -1,0 +1,18 @@
+[package]
+name = "mod-starguide"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# 固定 SDK 的 API crate；`.horizon/sdk/` 由任意 `cargo horizon-mod` 命令拉取，不提交、不进包。
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+# 原生模组的 pin 写在 horizon-mod.toml 的 `[native] horizon / mixins`；
+# `[package.metadata.horizon] sdk` 是 wasm 模组才用的（reference/sdk/03-in-a-project.md）。
+
+# 说明（docs §3.3）：
+# - 不写 build.rs（launcher 会以 E_NATIVE_BUILD_SCRIPT 拒绝）
+# - 不写 [features]（E_NATIVE_FEATURES）
+# - v0 没有任何 crates.io 依赖 ⇒ 不需要 Cargo.lock，也没有依赖信任提示

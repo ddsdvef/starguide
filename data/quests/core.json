@@ -1,0 +1,420 @@
+{
+  "schema": 1,
+  "id": "starguide:core",
+  "version": "0.1.0",
+  "chapters": [
+    {
+      "id": "dawn", "order": 1, "requires": [], "boon": "dawn",
+      "name": "starguide.chapter.dawn", "blurb": "starguide.chapter.dawn.blurb",
+      "constellation": { "nodes": [[0.16,0.66],[0.32,0.42],[0.48,0.60],[0.64,0.34],[0.82,0.50]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "hearth", "order": 2, "requires": ["dawn_lit"], "boon": "hearth",
+      "name": "starguide.chapter.hearth", "blurb": "starguide.chapter.hearth.blurb",
+      "constellation": { "nodes": [[0.14,0.52],[0.30,0.64],[0.46,0.46],[0.62,0.58],[0.80,0.38]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "deeps", "order": 3, "requires": ["hearth_lit"], "boon": "deeps",
+      "name": "starguide.chapter.deeps", "blurb": "starguide.chapter.deeps.blurb",
+      "constellation": { "nodes": [[0.20,0.36],[0.34,0.58],[0.50,0.40],[0.66,0.62],[0.80,0.44]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "wilds", "order": 4, "requires": ["deeps_lit"], "boon": "wilds",
+      "name": "starguide.chapter.wilds", "blurb": "starguide.chapter.wilds.blurb",
+      "constellation": { "nodes": [[0.18,0.60],[0.36,0.44],[0.52,0.58],[0.68,0.36],[0.84,0.52]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "ember", "order": 5, "requires": ["wilds_lit"], "boon": "ember",
+      "name": "starguide.chapter.ember", "blurb": "starguide.chapter.ember.blurb",
+      "constellation": { "nodes": [[0.16,0.44],[0.32,0.62],[0.50,0.48],[0.66,0.64],[0.84,0.42]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "gate", "order": 6, "requires": ["ember_lit"], "boon": "gate",
+      "name": "starguide.chapter.gate", "blurb": "starguide.chapter.gate.blurb",
+      "constellation": { "nodes": [[0.20,0.56],[0.36,0.38],[0.50,0.54],[0.66,0.40],[0.82,0.58]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    },
+    {
+      "id": "starfall", "order": 7, "requires": ["gate_lit"], "boon": "starfall",
+      "name": "starguide.chapter.starfall", "blurb": "starguide.chapter.starfall.blurb",
+      "constellation": { "nodes": [[0.14,0.38],[0.32,0.54],[0.48,0.36],[0.64,0.56],[0.82,0.40]], "edges": [[0,1],[1,2],[2,3],[3,4]] }
+    }
+  ],
+  "quests": [
+    {
+      "id": "dawn_first_tree", "chapter": "dawn", "tier": "main", "star": 0, "requires": [],
+      "title": "starguide.quest.dawn_first_tree.title", "summary": "starguide.quest.dawn_first_tree.summary",
+      "steps": [
+        { "id": "logs", "objective": { "type": "pick", "block": "#minecraft:logs", "count": 8 } },
+        { "id": "table", "objective": { "type": "craft", "item": "minecraft:crafting_table", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 20 }, { "type": "currency", "count": 2 } ],
+      "unlock_recipes": ["minecraft:wooden_pickaxe"]
+    },
+    {
+      "id": "dawn_stone_tools", "chapter": "dawn", "tier": "main", "star": 1, "requires": ["dawn_first_tree"],
+      "title": "starguide.quest.dawn_stone_tools.title", "summary": "starguide.quest.dawn_stone_tools.summary",
+      "steps": [
+        { "id": "wood_pick", "objective": { "type": "craft", "item": "minecraft:wooden_pickaxe", "count": 1 } },
+        { "id": "stone", "objective": { "type": "pick", "block": "minecraft:stone", "count": 3 } },
+        { "id": "stone_pick", "objective": { "type": "craft", "item": "minecraft:stone_pickaxe", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 30 }, { "type": "currency", "count": 2 } ]
+    },
+    {
+      "id": "dawn_first_night", "chapter": "dawn", "tier": "side", "star": 2, "requires": ["dawn_first_tree"],
+      "title": "starguide.quest.dawn_first_night.title", "summary": "starguide.quest.dawn_first_night.summary",
+      "steps": [
+        { "id": "bed", "objective": { "type": "craft", "item": "#minecraft:beds", "count": 1 } },
+        { "id": "sleep", "objective": { "type": "sleep", "count": 1 } },
+        { "id": "torch", "optional": true, "objective": { "type": "place", "block": "minecraft:torch", "count": 4 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 3 }, { "type": "effect", "effect": "minecraft:regeneration", "seconds": 30, "amplifier": 0 } ]
+    },
+    {
+      "id": "dawn_belly", "chapter": "dawn", "tier": "side", "star": 3, "requires": ["dawn_first_tree"],
+      "title": "starguide.quest.dawn_belly.title", "summary": "starguide.quest.dawn_belly.summary",
+      "steps": [
+        { "id": "eat", "objective": { "type": "eat", "item": "#starguide:food", "count": 3 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 2 }, { "type": "xp", "amount": 15 } ]
+    },
+    {
+      "id": "dawn_lit", "chapter": "dawn", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["dawn_stone_tools", "dawn_first_night"],
+      "title": "starguide.quest.dawn_lit.title", "summary": "starguide.quest.dawn_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "dawn" }, { "type": "currency", "count": 5 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "hearth_furnace", "chapter": "hearth", "tier": "main", "star": 0, "requires": ["dawn_lit"],
+      "title": "starguide.quest.hearth_furnace.title", "summary": "starguide.quest.hearth_furnace.summary",
+      "steps": [
+        { "id": "furnace", "objective": { "type": "craft", "item": "minecraft:furnace", "count": 1 } },
+        { "id": "smelt_iron", "objective": { "type": "smelt", "item": "minecraft:iron_ingot", "count": 3 } },
+        { "id": "iron_pick", "objective": { "type": "craft", "item": "minecraft:iron_pickaxe", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 40 }, { "type": "currency", "count": 4 } ]
+    },
+    {
+      "id": "hearth_armor", "chapter": "hearth", "tier": "main", "star": 1, "requires": ["hearth_furnace"],
+      "title": "starguide.quest.hearth_armor.title", "summary": "starguide.quest.hearth_armor.summary",
+      "steps": [
+        { "id": "iron_armor", "objective": { "type": "craft", "item": "#starguide:iron_armor", "count": 4 } },
+        { "id": "wheat", "objective": { "type": "pick", "block": "minecraft:wheat", "count": 5 } },
+        { "id": "bread", "objective": { "type": "craft", "item": "minecraft:bread", "count": 3 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 50 }, { "type": "currency", "count": 5 } ]
+    },
+    {
+      "id": "hearth_trade", "chapter": "hearth", "tier": "side", "star": 2, "requires": ["hearth_furnace"],
+      "title": "starguide.quest.hearth_trade.title", "summary": "starguide.quest.hearth_trade.summary",
+      "steps": [
+        { "id": "trade", "objective": { "type": "trade", "count": 1 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 4 } ]
+    },
+    {
+      "id": "hearth_pet", "chapter": "hearth", "tier": "side", "star": 3, "requires": ["dawn_lit"],
+      "title": "starguide.quest.hearth_pet.title", "summary": "starguide.quest.hearth_pet.summary",
+      "steps": [
+        { "id": "tame", "objective": { "type": "tame", "count": 1 } },
+        { "id": "fish", "optional": true, "objective": { "type": "fish", "count": 3 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 3 }, { "type": "xp", "amount": 20 } ]
+    },
+    {
+      "id": "hearth_lit", "chapter": "hearth", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["hearth_armor", "hearth_trade"],
+      "title": "starguide.quest.hearth_lit.title", "summary": "starguide.quest.hearth_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "hearth" }, { "type": "currency", "count": 6 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "deeps_cave", "chapter": "deeps", "tier": "main", "star": 0, "requires": ["hearth_lit"],
+      "title": "starguide.quest.deeps_cave.title", "summary": "starguide.quest.deeps_cave.summary",
+      "steps": [
+        { "id": "depth", "objective": { "type": "reach_y", "y": 0, "below": true } },
+        { "id": "lapis", "objective": { "type": "pick", "block": "minecraft:lapis_ore", "count": 3 } },
+        { "id": "table", "objective": { "type": "craft", "item": "minecraft:enchanting_table", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 60 }, { "type": "currency", "count": 6 } ]
+    },
+    {
+      "id": "deeps_enchant", "chapter": "deeps", "tier": "main", "star": 1, "requires": ["deeps_cave"],
+      "title": "starguide.quest.deeps_enchant.title", "summary": "starguide.quest.deeps_enchant.summary",
+      "steps": [
+        { "id": "enchant", "objective": { "type": "enchant", "count": 1 } },
+        { "id": "diamond", "objective": { "type": "pick", "block": "minecraft:diamond_ore", "count": 1 } },
+        { "id": "diamond_pick", "objective": { "type": "craft", "item": "minecraft:diamond_pickaxe", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 80 }, { "type": "currency", "count": 8 } ]
+    },
+    {
+      "id": "deeps_redstone", "chapter": "deeps", "tier": "side", "star": 2, "requires": ["deeps_cave"],
+      "title": "starguide.quest.deeps_redstone.title", "summary": "starguide.quest.deeps_redstone.summary",
+      "steps": [
+        { "id": "redstone", "objective": { "type": "pick", "block": "#minecraft:redstone_ores", "count": 16 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 5 } ]
+    },
+    {
+      "id": "deeps_deepslate", "chapter": "deeps", "tier": "side", "star": 3, "requires": ["deeps_cave"],
+      "title": "starguide.quest.deeps_deepslate.title", "summary": "starguide.quest.deeps_deepslate.summary",
+      "steps": [
+        { "id": "deepslate", "objective": { "type": "pick", "block": "minecraft:deepslate", "count": 64 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 5 }, { "type": "xp", "amount": 30 } ]
+    },
+    {
+      "id": "deeps_lit", "chapter": "deeps", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["deeps_enchant", "deeps_redstone"],
+      "title": "starguide.quest.deeps_lit.title", "summary": "starguide.quest.deeps_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "deeps" }, { "type": "currency", "count": 8 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "wilds_walk", "chapter": "wilds", "tier": "main", "star": 0, "requires": ["deeps_lit"],
+      "title": "starguide.quest.wilds_walk.title", "summary": "starguide.quest.wilds_walk.summary",
+      "steps": [
+        { "id": "depart", "objective": { "type": "distance_from_spawn", "min": 500 } },
+        { "id": "trade", "objective": { "type": "trade", "count": 3 } },
+        { "id": "biomes", "objective": { "type": "visit_biome", "biome": "#starguide:wilds_biomes", "count": 3, "distinct": true } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 90 }, { "type": "currency", "count": 9 } ]
+    },
+    {
+      "id": "wilds_map", "chapter": "wilds", "tier": "main", "star": 1, "requires": ["wilds_walk"],
+      "title": "starguide.quest.wilds_map.title", "summary": "starguide.quest.wilds_map.summary",
+      "steps": [
+        { "id": "map", "objective": { "type": "craft", "item": "minecraft:map", "count": 1 } },
+        { "id": "cartography", "objective": { "type": "craft", "item": "minecraft:cartography_table", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 70 }, { "type": "currency", "count": 7 } ]
+    },
+    {
+      "id": "wilds_peak", "chapter": "wilds", "tier": "side", "star": 2, "requires": ["deeps_lit"],
+      "title": "starguide.quest.wilds_peak.title", "summary": "starguide.quest.wilds_peak.summary",
+      "steps": [
+        { "id": "peak", "objective": { "type": "reach_y", "y": 150, "below": false } },
+        { "id": "fish", "optional": true, "objective": { "type": "fish", "count": 5 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 5 }, { "type": "xp", "amount": 30 } ]
+    },
+    {
+      "id": "wilds_tame", "chapter": "wilds", "tier": "side", "star": 3, "requires": ["wilds_walk"],
+      "title": "starguide.quest.wilds_tame.title", "summary": "starguide.quest.wilds_tame.summary",
+      "steps": [
+        { "id": "tame", "objective": { "type": "tame", "count": 1 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 4 } ]
+    },
+    {
+      "id": "wilds_lit", "chapter": "wilds", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["wilds_map", "wilds_peak"],
+      "title": "starguide.quest.wilds_lit.title", "summary": "starguide.quest.wilds_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "wilds" }, { "type": "currency", "count": 10 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "ember_portal", "chapter": "ember", "tier": "main", "star": 0, "requires": ["wilds_lit"],
+      "title": "starguide.quest.ember_portal.title", "summary": "starguide.quest.ember_portal.summary",
+      "steps": [
+        { "id": "enter", "objective": { "type": "enter_dimension", "dimension": "minecraft:the_nether" } },
+        { "id": "quartz", "objective": { "type": "pick", "block": "minecraft:nether_quartz_ore", "count": 8 } },
+        { "id": "blaze", "objective": { "type": "kill", "entity": "minecraft:blaze", "count": 3 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 120 }, { "type": "currency", "count": 12 } ]
+    },
+    {
+      "id": "ember_brew", "chapter": "ember", "tier": "main", "star": 1, "requires": ["ember_portal"],
+      "title": "starguide.quest.ember_brew.title", "summary": "starguide.quest.ember_brew.summary",
+      "steps": [
+        { "id": "pearls", "objective": { "type": "obtain", "item": "minecraft:ender_pearl", "count": 12 } },
+        { "id": "stand", "objective": { "type": "craft", "item": "minecraft:brewing_stand", "count": 1 } },
+        { "id": "brew", "objective": { "type": "brew", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 120 }, { "type": "currency", "count": 12 } ]
+    },
+    {
+      "id": "ember_bastion", "chapter": "ember", "tier": "side", "star": 2, "requires": ["ember_portal"],
+      "title": "starguide.quest.ember_bastion.title", "summary": "starguide.quest.ember_bastion.summary",
+      "steps": [
+        { "id": "bastion", "objective": { "type": "advancement", "id": "minecraft:nether/find_bastion" } }
+      ],
+      "rewards": [ { "type": "currency", "count": 8 } ]
+    },
+    {
+      "id": "ember_soulsand", "chapter": "ember", "tier": "side", "star": 3, "requires": ["ember_portal"],
+      "title": "starguide.quest.ember_soulsand.title", "summary": "starguide.quest.ember_soulsand.summary",
+      "steps": [
+        { "id": "soulsand", "objective": { "type": "pick", "block": "minecraft:soul_sand", "count": 16 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 5 } ]
+    },
+    {
+      "id": "ember_lit", "chapter": "ember", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["ember_brew", "ember_bastion"],
+      "title": "starguide.quest.ember_lit.title", "summary": "starguide.quest.ember_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "ember" }, { "type": "currency", "count": 12 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "gate_stronghold", "chapter": "gate", "tier": "main", "star": 0, "requires": ["ember_lit"],
+      "title": "starguide.quest.gate_stronghold.title", "summary": "starguide.quest.gate_stronghold.summary",
+      "steps": [
+        { "id": "eyes", "objective": { "type": "craft", "item": "minecraft:ender_eye", "count": 12 } },
+        { "id": "enter_end", "objective": { "type": "enter_dimension", "dimension": "minecraft:the_end" } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 150 }, { "type": "currency", "count": 15 } ]
+    },
+    {
+      "id": "gate_dragon", "chapter": "gate", "tier": "main", "star": 1, "requires": ["gate_stronghold"],
+      "title": "starguide.quest.gate_dragon.title", "summary": "starguide.quest.gate_dragon.summary",
+      "steps": [
+        { "id": "dragon", "objective": { "type": "kill", "entity": "minecraft:ender_dragon", "count": 1 } },
+        { "id": "gateway", "objective": { "type": "advancement", "id": "minecraft:end/enter_end_gateway" } },
+        { "id": "elytra", "objective": { "type": "have", "item": "minecraft:elytra", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 200 }, { "type": "currency", "count": 20 } ]
+    },
+    {
+      "id": "gate_chorus", "chapter": "gate", "tier": "side", "star": 2, "requires": ["gate_stronghold"],
+      "title": "starguide.quest.gate_chorus.title", "summary": "starguide.quest.gate_chorus.summary",
+      "steps": [
+        { "id": "chorus", "objective": { "type": "obtain", "item": "minecraft:chorus_fruit", "count": 16 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 8 }, { "type": "xp", "amount": 60 } ]
+    },
+    {
+      "id": "gate_slayer", "chapter": "gate", "tier": "side", "star": 3, "requires": ["gate_dragon"],
+      "title": "starguide.quest.gate_slayer.title", "summary": "starguide.quest.gate_slayer.summary",
+      "steps": [
+        { "id": "enderman", "objective": { "type": "kill", "entity": "minecraft:enderman", "count": 20 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 10 } ]
+    },
+    {
+      "id": "gate_lit", "chapter": "gate", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["gate_dragon", "gate_chorus"],
+      "title": "starguide.quest.gate_lit.title", "summary": "starguide.quest.gate_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "gate" }, { "type": "currency", "count": 15 } ],
+      "fanfare": "chapter"
+    },
+
+    {
+      "id": "starfall_beacon", "chapter": "starfall", "tier": "main", "star": 0, "requires": ["gate_lit"],
+      "title": "starguide.quest.starfall_beacon.title", "summary": "starguide.quest.starfall_beacon.summary",
+      "steps": [
+        { "id": "beacon", "objective": { "type": "craft", "item": "minecraft:beacon", "count": 1 } },
+        { "id": "netherite", "objective": { "type": "craft", "item": "minecraft:netherite_ingot", "count": 4 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 250 }, { "type": "currency", "count": 25 } ]
+    },
+    {
+      "id": "starfall_deep_dark", "chapter": "starfall", "tier": "main", "star": 1, "requires": ["starfall_beacon"],
+      "title": "starguide.quest.starfall_deep_dark.title", "summary": "starguide.quest.starfall_deep_dark.summary",
+      "steps": [
+        { "id": "deep_dark", "objective": { "type": "visit_biome", "biome": "minecraft:deep_dark", "count": 1 } },
+        { "id": "trial_key", "objective": { "type": "obtain", "item": "minecraft:trial_key", "count": 1 } },
+        { "id": "breeze", "objective": { "type": "kill", "entity": "minecraft:breeze", "count": 1 } }
+      ],
+      "rewards": [ { "type": "xp", "amount": 250 }, { "type": "currency", "count": 25 } ]
+    },
+    {
+      "id": "starfall_pale", "chapter": "starfall", "tier": "side", "star": 2, "requires": ["gate_lit"],
+      "title": "starguide.quest.starfall_pale.title", "summary": "starguide.quest.starfall_pale.summary",
+      "steps": [
+        { "id": "pale", "objective": { "type": "visit_biome", "biome": "minecraft:pale_garden", "count": 1 } },
+        { "id": "warden", "optional": true, "objective": { "type": "kill", "entity": "minecraft:warden", "count": 1 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 12 }, { "type": "xp", "amount": 80 } ]
+    },
+    {
+      "id": "starfall_arsenal", "chapter": "starfall", "tier": "side", "star": 3, "requires": ["starfall_beacon"],
+      "title": "starguide.quest.starfall_arsenal.title", "summary": "starguide.quest.starfall_arsenal.summary",
+      "steps": [
+        { "id": "netherite_armor", "objective": { "type": "craft", "item": "#starguide:netherite_armor", "count": 2 } }
+      ],
+      "rewards": [ { "type": "currency", "count": 15 } ]
+    },
+    {
+      "id": "starfall_lit", "chapter": "starfall", "tier": "main", "star": 4, "kind": "chapter_star",
+      "requires": ["starfall_deep_dark", "starfall_pale"],
+      "title": "starguide.quest.starfall_lit.title", "summary": "starguide.quest.starfall_lit.summary",
+      "steps": [],
+      "rewards": [ { "type": "boon", "boon": "starfall" }, { "type": "currency", "count": 30 } ],
+      "fanfare": "chapter"
+    }
+  ],
+  "bounties": [
+    {
+      "id": "bounty_logs", "requires_chapter": 1, "weight": 10, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_logs.title",
+      "objectives": [ { "type": "pick", "block": "#minecraft:logs", "count": [24, 48] } ],
+      "rewards": [ { "type": "currency", "count": [6, 10] } ]
+    },
+    {
+      "id": "bounty_stone", "requires_chapter": 2, "weight": 8, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_stone.title",
+      "objectives": [ { "type": "pick", "block": "#minecraft:base_stone_overworld", "count": [32, 64] } ],
+      "rewards": [ { "type": "currency", "count": [8, 12] } ]
+    },
+    {
+      "id": "bounty_hunt", "requires_chapter": 2, "weight": 8, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_hunt.title",
+      "objectives": [ { "type": "kill", "entity": "#starguide:bounty_hostiles", "count": [8, 16] } ],
+      "rewards": [ { "type": "currency", "count": [8, 14] }, { "type": "xp", "amount": 60 } ]
+    },
+    {
+      "id": "bounty_smelt", "requires_chapter": 2, "weight": 6, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_smelt.title",
+      "objectives": [ { "type": "smelt", "item": "minecraft:iron_ingot", "count": [8, 16] } ],
+      "rewards": [ { "type": "currency", "count": [8, 12] } ]
+    },
+    {
+      "id": "bounty_farmer", "requires_chapter": 2, "weight": 6, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_farmer.title",
+      "objectives": [ { "type": "pick", "block": "minecraft:wheat", "count": [24, 48] } ],
+      "rewards": [ { "type": "currency", "count": [6, 10] } ]
+    },
+    {
+      "id": "bounty_angler", "requires_chapter": 2, "weight": 7, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_angler.title",
+      "objectives": [ { "type": "fish", "count": [6, 12] } ],
+      "rewards": [ { "type": "currency", "count": [8, 12] } ]
+    },
+    {
+      "id": "bounty_trader", "requires_chapter": 4, "weight": 5, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_trader.title",
+      "objectives": [ { "type": "trade", "count": [2, 4] } ],
+      "rewards": [ { "type": "currency", "count": [10, 16] } ]
+    },
+    {
+      "id": "bounty_explorer", "requires_chapter": 4, "weight": 5, "time_minutes": 20,
+      "title": "starguide.bounty.bounty_explorer.title",
+      "objectives": [ { "type": "visit_biome", "biome": "#starguide:wilds_biomes", "count": [2, 4], "distinct": true } ],
+      "rewards": [ { "type": "currency", "count": [10, 16] } ]
+    }
+  ],
+  "compendium": [
+    { "id": "mobs", "kind": "entity_type", "target": "#starguide:compendium_mobs", "total": 60,
+      "title": "starguide.compendium.mobs", "milestones": [ { "pct": 30, "currency": 20 }, { "pct": 60, "currency": 40 }, { "pct": 100, "currency": 60 } ] },
+    { "id": "blocks", "kind": "block", "target": "#starguide:compendium_blocks", "total": 120,
+      "title": "starguide.compendium.blocks", "milestones": [ { "pct": 30, "currency": 20 }, { "pct": 60, "currency": 40 }, { "pct": 100, "currency": 60 } ] },
+    { "id": "biomes", "kind": "biome", "target": "#starguide:compendium_biomes", "total": 40,
+      "title": "starguide.compendium.biomes", "milestones": [ { "pct": 30, "currency": 20 }, { "pct": 60, "currency": 40 }, { "pct": 100, "currency": 60 } ] },
+    { "id": "items", "kind": "item", "target": "#starguide:compendium_items", "total": 200,
+      "title": "starguide.compendium.items", "milestones": [ { "pct": 30, "currency": 20 }, { "pct": 60, "currency": 40 }, { "pct": 100, "currency": 60 } ] }
+  ]
+}

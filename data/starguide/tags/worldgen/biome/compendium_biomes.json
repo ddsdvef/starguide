@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:plains",
+    "minecraft:forest",
+    "minecraft:desert",
+    "minecraft:taiga",
+    "minecraft:jungle",
+    "minecraft:swamp",
+    "minecraft:cherry_grove",
+    "minecraft:deep_dark",
+    "minecraft:pale_garden",
+    "minecraft:the_nether",
+    "minecraft:the_end"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:paper",
+    "minecraft:ender_pearl"
+  ],
+  "result": {
+    "id": "starguide:skip_scroll",
+    "count": 1
+  }
+}
