@@ -1257,9 +1257,9 @@ fn position_of(host: &dyn ServerHost, player: PlayerRef) -> Option<[f64; 3]> {
 fn distance_from_spawn(host: &dyn ServerHost, player: PlayerRef) -> Option<u32> {
     let pos = position_of(host, player)?;
     let level = player.level(host)?;
-    let spawn = level.respawn_data(host)?;
-    let dx = pos[0] - f64::from(spawn.position[0]);
-    let dz = pos[2] - f64::from(spawn.position[2]);
+    let spawn = level.respawn_data(host)?.position.pos();
+    let dx = pos[0] - f64::from(spawn.x);
+    let dz = pos[2] - f64::from(spawn.z);
     Some((dx * dx + dz * dz).sqrt().floor() as u32)
 }
 
