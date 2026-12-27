@@ -269,3 +269,34 @@ error: unexpected package path: rust-toolchain.toml
 
 所以：`rust-toolchain.toml` 删掉（CI 里 `rustup toolchain install 1.99.1` + `rustup default` 已能钉住工具链）；
 `tools/`、`.github/`、`docs-api-notes.md`、教程、`.gitignore` 都能留在仓库里。
+
+---
+
+## M2.3：第一次全绿（2026-12-27）
+
+运行 `52065269717`（commit `67006386`）在三步上全部通过：
+
+| 步骤 | 结果 |
+| --- | --- |
+| `cargo horizon-mod check --uses` | ✅ host `cargo check` + `wasm32-unknown-unknown` `cargo check` 都过 |
+| `cargo test` | ✅ **72 passed; 0 failed** |
+| `cargo horizon-mod build` | ✅ `target/horizon-mod/starguide.hmod`（111 556 B，49 个条目）+ `native/c666da0ce8ba/libmod_starguide.so`（14 条 dead-code 警告） |
+
+从 check 到 build 全程 **约 1 分 20 秒**（缓存命中：`cargo-horizon-mod` 二进制、`.horizon/sdk` + `~/.horizon` 预编译 slices、`target` 1.1 GB）。
+
+### 一路上被真编译抓到的 4 个错（都是静态 lint 看不出的）
+
+1. **`impl Hooks` 里多了两个非 trait 方法**（`queue_cmd` / `chart_input`）→ 挪回 `impl Starguide`（M2.0）。
+2. **`CommandInvocation.literals: Vec<String>`**（不是 `Vec<&str>`）→ `.copied()` 不成立，match 要 `&str`：三处改成 `map(String::as_str)`。
+3. **测试代码里 `current_required(QUESTS[i], …)` 少了 `&`**（1 个 E0308）+ 1 个 `unused mut`。
+4. **`inv::diff` 的语义 bug**：「没有快照」和「快照是空背包」 indistinguishable ⇒ 改签名 `diff(prev: Option<&[Slot]>, cur)`；`LAST_INV.get(..)` 返回的是 `Result<Vec<Slot>, &AttachmentError>`（`.ok()` 再 `as_deref()`）。
+
+### 包规则里另两条踩坑（M2.1/M2.2）
+
+- `data/` 只能放自己的命名空间：`data/starguide/…`（`data/quests/…` 被拒）。
+- 根目录不能再有 `.toml`/`.rs`（`rust-toolchain.toml` 被拒）；`.md`/`.py`/`.yml`/`.gitignore` 会被忽略（不进 `.hmod`）。
+
+### 产物里有什么
+
+`starguide.hmod` = `horizon-mod.toml` + `Cargo.toml` + `Cargo.lock` + `README.md` + `src/*.rs`（15 个）+ `assets/starguide/…`（13）+ `data/starguide/…`（22）+ `uses.json`。
+安装：把 `starguide.hmod` 放进游戏文件夹的 `horizon-mods/`，启动器允许原生代码即可。

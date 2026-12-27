@@ -153,7 +153,7 @@ Starling（Horizon 的 Android 移植：Rust 重写的 Minecraft: Java Edition 2
 - ✅ pin 已填（**上游** 26.3 SDK 快照 `sdk-c666da0c…`：`horizon c666da0c…` / `mixins 4b21053b…`；原先填的 `arismoko/horizon` fork 提交在拉 SDK 时会 404，已换掉）
 - ✅ `CHECK(sdk)` 已清零（31 → 0）：钩子签名 / 事件字段 / host 方法名全部按源码改完
 - ✅ 占位取值函数已接上：`block_id_of` / `position_of` / `biome_of` / `tag_match` 原版分支 / `advancement_id_of`
-- 🟡 **真实编译**：`.github/workflows/ci.yml` 已经写好，推上 GitHub 即可跑 `cargo horizon-mod check` + `cargo test` + `cargo horizon-mod build`（本机没有 rustc，所以最后一步只能靠它）
+- ✅ **真实编译全绿**（2026-12-27，Actions run `52065269717`，commit `67006386`）：`cargo horizon-mod check`（host + wasm32）✅ → `cargo test` **72 passed / 0 failed** ✅ → `cargo horizon-mod build` 打出 `starguide.hmod`（49 个条目、111 556 字节）并用预编译 slices 编出 `libmod_starguide.so` ✅；有缓存后整轮约 1 分 30 秒
 - ⬜ HUD 图标/细节样式（文字与进度条已上；`register_gui_layers` 自己建层还没用）
 - ⬜ 命令子命令：`claim / mark / warp / reload`（`skip` / `bounty` 已做）
 - ⬜ 服务端 TOML（`progress_mode` 等）+ 外部任务包覆盖（`horizon-mod-data/starguide/quests/*.json`）
