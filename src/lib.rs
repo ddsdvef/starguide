@@ -1199,14 +1199,16 @@ fn tag_match(host: &dyn ServerHost, tag: &str, id: &str) -> bool {
     let Ok(tag_id) = Identifier::parse(tag) else { return false };
     let tags = host.tags();
     let Some(tag_key) = tags.key(&tag_id) else { return false };
-    if let Some(block) = block_key(id) {
+    if let Some(block) = host.block_key(id) {
         if tags.block_in_tag(block, tag_key.typed::<BlockKey>()) == Some(true) {
             return true;
         }
     }
-    if let Some(item) = item_key(id) {
-        if tags.is_in_tag(item, tag_key.typed::<ItemKey>()) == Some(true) {
-            return true;
+    if let Ok(item_id) = Identifier::parse(id) {
+        if let Some(item) = host.item_key(&item_id) {
+            if tags.is_in_tag(item, tag_key.typed::<ItemKey>()) == Some(true) {
+                return true;
+            }
         }
     }
     false
@@ -1256,8 +1258,8 @@ fn distance_from_spawn(host: &dyn ServerHost, player: PlayerRef) -> Option<u32> 
     let pos = position_of(host, player)?;
     let level = player.level(host)?;
     let spawn = level.respawn_data(host)?;
-    let dx = pos[0] - f64::from(spawn.pos[0]);
-    let dz = pos[2] - f64::from(spawn.pos[2]);
+    let dx = pos[0] - f64::from(spawn.position[0]);
+    let dz = pos[2] - f64::from(spawn.position[2]);
     Some((dx * dx + dz * dz).sqrt().floor() as u32)
 }
 
